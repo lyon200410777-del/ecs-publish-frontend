@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Alibaba Cloud ECS (2C2G) CI/CD Live Console — GitHub Release Tag, Alibaba Cloud ACR Auto-Build, Docker Compose, Health Check & Auto-Rollback">
+  <title>ECS CI/CD Live Console · 阿里云 ACR + ECS 持续交付看板</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M3 12h4l3-7 4 14 3-7h4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <span class="brand-title">ECS CI/CD LIVE</span>
+          <span class="brand-sub" id="repo-slug">lyon200410777-del/ecs-publish-frontend · ACR hejingyuecs/ecs001</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="health-pill" id="health-pill" data-state="checking" role="status" aria-live="polite">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span id="health-pill-text">PROBING /healthz...</span>
+        </div>
+        <button type="button" class="btn btn-secondary" id="btn-recheck">重新探测</button>
+        <button type="button" class="btn btn-ghost" id="btn-theme" aria-label="切换明暗主题">浅色模式</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <div class="eyebrow">
+          <span class="eyebrow-badge">ALIBABA CLOUD ACR + ECS 2C2G</span>
+          <span class="eyebrow-sep">·</span>
+          <span class="eyebrow-note">Tag Rule: release-v$version → hejingyuecs/ecs001:$version</span>
+        </div>
+        <h1 id="hero-title">公网 ECS 自动化 CI/CD 持续交付控制台</h1>
+        <p class="hero-desc">
+          本服务展示基于 <strong>GitHub + 阿里云 ACR 自动构建 + 2C2G 公网 ECS</strong> 的完整容器交付闭环：推送 <code>release-v$version</code> 标签自动触发 ACR 构建并产出不可变镜像 <code>hejingyuecs/ecs001:$version</code>，ECS 侧零编译负载拉取镜像，经 Docker Compose 发布并自动校验 <code>/healthz</code>，异常时自动回滚至上一稳定版本。
+        </p>
+      </div>
+
+      <div class="kpi-grid" aria-label="线上发布实时指标">
+        <article class="kpi-card">
+          <div class="kpi-label">
+            <span>当前运行版本 (Release)</span>
+            <span class="tag-chip" id="kpi-tag-rule">release-v$version</span>
+          </div>
+          <div class="kpi-value mono" id="kpi-version">--</div>
+          <div class="kpi-meta truncate" id="kpi-acr-image">ACR: hejingyuecs/ecs001:--</div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label">
+            <span>源码版本 (Git Ref)</span>
+            <a class="inline-link" id="kpi-commit-link" href="https://github.com/lyon200410777-del/ecs-publish-frontend" target="_blank" rel="noopener noreferrer">查看仓库 ↗</a>
+          </div>
+          <div class="kpi-value mono" id="kpi-git-ref">--</div>
+          <div class="kpi-meta truncate" id="kpi-commit-msg" title="">等待加载构建元数据...</div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label">
+            <span>镜像构建时间 (Build Time)</span>
+            <span class="tag-chip" id="kpi-build-source">ACR</span>
+          </div>
+          <div class="kpi-value mono" id="kpi-build-age">--</div>
+          <div class="kpi-meta" id="kpi-build-time">--</div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label">
+            <span>容器健康探针 (/healthz)</span>
+            <span class="tag-chip tag-chip-ok" id="kpi-http-code">---</span>
+          </div>
+          <div class="kpi-value mono" id="kpi-latency">-- ms</div>
+          <div class="kpi-meta" id="kpi-probe-meta">实时向当前运行容器发起探测</div>
+        </article>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="pipeline-title">
+      <div class="panel-header">
+        <div>
+          <h2 id="pipeline-title">端到端 CI/CD 交付链路</h2>
+          <p class="panel-sub">点击任意阶段查看该环节的真实配置、自动化校验与故障保护策略</p>
+        </div>
+        <span class="mono panel-badge">5 STAGES · ACR + ECS</span>
+      </div>
+
+      <div class="pipeline-track" id="pipeline-track" role="tablist" aria-label="CI/CD 流水线阶段"></div>
+
+      <div class="stage-detail" id="stage-detail" role="tabpanel" aria-live="polite">
+        <div class="stage-detail-top">
+          <div>
+            <span class="mono stage-kicker" id="detail-kicker">STAGE 01</span>
+            <h3 id="detail-title">加载中...</h3>
+          </div>
+          <span class="stage-owner mono" id="detail-runner">--</span>
+        </div>
+        <p class="stage-summary" id="detail-summary"></p>
+        <div class="stage-columns">
+          <div class="stage-box">
+            <h4>核心执行动作</h4>
+            <ul id="detail-steps"></ul>
+          </div>
+          <div class="stage-box">
+            <h4>可靠性与安全设计</h4>
+            <ul id="detail-guards"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="hardening-title">
+      <div class="panel-header">
+        <div>
+          <h2 id="hardening-title">2C2G ECS 生产级运维加固设计</h2>
+          <p class="panel-sub">面向低配公网云主机的真实工程约束，全部配置均已落盘在仓库代码中</p>
+        </div>
+        <span class="mono panel-badge">MEM CAP 64MB · CPU 0.25</span>
+      </div>
+
+      <div class="hardening-grid">
+        <article class="hardening-card">
+          <div class="hardening-head">
+            <span class="hardening-idx mono">01</span>
+            <h3>ACR 云端构建与 ECS 运行解耦</h3>
+          </div>
+          <p>不在 2C2G 生产机执行任何编译或 <code>docker build</code>。阿里云 ACR 云端完成多阶段构建，ECS 仅拉取 ~20MB 成品镜像，上线过程不抢占主机资源。</p>
+        </article>
+
+        <article class="hardening-card">
+          <div class="hardening-head">
+            <span class="hardening-idx mono">02</span>
+            <h3>容器资源严格限额</h3>
+          </div>
+          <p>Docker Compose 显式配置 <code>mem_limit: 64m</code> 与 <code>cpus: 0.25</code>，Nginx Alpine 运行态实测内存低于 15MB，防止容器异常抖动拖垮宿主机。</p>
+        </article>
+
+        <article class="hardening-card">
+          <div class="hardening-head">
+            <span class="hardening-idx mono">03</span>
+            <h3>非 Root 容器最小权限</h3>
+          </div>
+          <p>运行阶段基于 <code>nginxinc/nginx-unprivileged:1.27-alpine</code>（UID 101，监听 8080 端口），配合 <code>no-new-privileges:true</code> 降低逃逸风险。</p>
+        </article>
+
+        <article class="hardening-card">
+          <div class="hardening-head">
+            <span class="hardening-idx mono">04</span>
+            <h3>健康校验与异常自动回滚</h3>
+          </div>
+          <p><code>deploy.sh</code> 拉起新版本后自动探测 <code>/healthz</code> 并核对 <code>/build-info.json</code> 版本号；任一校验失败自动切回 <code>.last_good_tag</code> 上一稳定版。</p>
+        </article>
+
+        <article class="hardening-card">
+          <div class="hardening-head">
+            <span class="hardening-idx mono">05</span>
+            <h3>2C2G 磁盘防爆与日志轮转</h3>
+          </div>
+          <p>容器日志配置 <code>json-file</code> 轮转（单文件 10MB，最多保留 3 份）；部署成功后自动清理过期悬空镜像，保护小容量系统盘。</p>
+        </article>
+
+        <article class="hardening-card">
+          <div class="hardening-head">
+            <span class="hardening-idx mono">06</span>
+            <h3>内容指纹与精准缓存控制</h3>
+          </div>
+          <p>构建阶段为 CSS/JS 生成 SHA-256 指纹并启用长期 <code>immutable</code> 缓存；<code>index.html</code> 与 <code>build-info.json</code> 禁止缓存，发版后刷新立即可见新版本。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="split-grid" aria-label="构建清单与发版回滚手册">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>实时构建清单 <code>/build-info.json</code></h2>
+            <p class="panel-sub">容器构建时自动生成，用于现场核验当前线上运行的真实版本</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-manifest">复制 JSON</button>
+        </div>
+        <pre class="code-block mono" id="manifest-json">Loading /build-info.json ...</pre>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>发版与回滚演示手册</h2>
+            <p class="panel-sub">标准 Tag 发版、ECS 更新及秒级回滚命令</p>
+          </div>
+          <span class="mono panel-badge">OPS RUNBOOK</span>
+        </div>
+
+        <div class="runbook-list">
+          <div class="runbook-item">
+            <div class="runbook-title">1. 推送版本 Tag 触发阿里云 ACR 自动构建</div>
+            <div class="cmd-row">
+              <code class="mono" id="cmd-release">git tag -a release-v1.0.0 -m "Release v1.0.0" &amp;&amp; git push origin release-v1.0.0</code>
+              <button type="button" class="btn btn-ghost btn-sm" data-copy-target="cmd-release">复制</button>
+            </div>
+          </div>
+
+          <div class="runbook-item">
+            <div class="runbook-title">2. ECS 拉取 ACR 新版本部署（含健康检查与失败自动回滚）</div>
+            <div class="cmd-row">
+              <code class="mono" id="cmd-deploy">cd /opt/ecs-publish-frontend &amp;&amp; bash deploy.sh 1.0.0</code>
+              <button type="button" class="btn btn-ghost btn-sm" data-copy-target="cmd-deploy">复制</button>
+            </div>
+          </div>
+
+          <div class="runbook-item">
+            <div class="runbook-title">3. ECS 一键回滚至上一稳定版本（或指定版本号）</div>
+            <div class="cmd-row">
+              <code class="mono" id="cmd-rollback">cd /opt/ecs-publish-frontend &amp;&amp; bash rollback.sh</code>
+              <button type="button" class="btn btn-ghost btn-sm" data-copy-target="cmd-rollback">复制</button>
+            </div>
+          </div>
+
+          <div class="runbook-item">
+            <div class="runbook-title">4. 查看 2C2G ECS 容器实时内存与 CPU 占用</div>
+            <div class="cmd-row">
+              <code class="mono" id="cmd-stats">docker stats --no-stream ecs-publish-frontend</code>
+              <button type="button" class="btn btn-ghost btn-sm" data-copy-target="cmd-stats">复制</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span class="mono" id="footer-runtime">ACR: hejingyuecs/ecs001 · Target: Alibaba Cloud ECS (2C2G)</span>
+      <span>Automated Continuous Integration &amp; Delivery Showcase</span>
+    </div>
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

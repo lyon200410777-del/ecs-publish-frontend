@@ -1,0 +1,13 @@
+# Build outputs
+dist/
+node_modules/
+
+# Environment secrets
+.env
+deploy/.env
+deploy/.last_good_tag
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

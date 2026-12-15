@@ -1,0 +1,11 @@
+.git
+.github
+.gitignore
+.gitattributes
+deploy
+dist
+node_modules
+test
+README.md
+*.log
+.DS_Store
