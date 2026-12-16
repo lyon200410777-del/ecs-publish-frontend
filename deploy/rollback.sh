@@ -1,34 +1,19 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "${SCRIPT_DIR}"
-
-ENV_FILE="${SCRIPT_DIR}/.env"
-LAST_GOOD_FILE="${SCRIPT_DIR}/.last_good_tag"
-
-if [[ ! -f "${ENV_FILE}" ]]; then
-  echo "[ERROR] Missing ${ENV_FILE}." >&2
+if (( $# > 1 )); then
+  echo '用法：bash rollback.sh [标签]' >&2
   exit 1
 fi
-
-# shellcheck disable=SC1090
-source "${ENV_FILE}"
-
-TARGET_TAG="${1:-}"
-if [[ -z "${TARGET_TAG}" ]]; then
-  if [[ ! -f "${LAST_GOOD_FILE}" ]]; then
-    echo "[ERROR] No tag specified and ${LAST_GOOD_FILE} does not exist." >&2
-    echo "Usage: bash rollback.sh [target_tag]" >&2
+target=${1:-}
+if [[ -z $target ]]; then
+  if [[ ! -f .last_good_release.json ]]; then
+    echo '没有上一版记录，请指定目标：bash rollback.sh <标签>' >&2
     exit 1
   fi
-  TARGET_TAG="$(tr -d '[:space:]' < "${LAST_GOOD_FILE}")"
+  target=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["tag"])' < .last_good_release.json)
 fi
 
-if [[ -z "${TARGET_TAG}" ]]; then
-  echo "[ERROR] Target rollback tag is empty." >&2
-  exit 1
-fi
-
-echo "[INFO] Rolling back ecs-publish-frontend to tag: ${TARGET_TAG}"
-SKIP_PULL_IF_LOCAL=true VERIFY_VERSION="${VERIFY_VERSION:-true}" bash "${SCRIPT_DIR}/deploy.sh" "${TARGET_TAG}"
+# 复用发布校验和记录流程，只切换镜像，保留当前 SQLite 数据。
+SKIP_PULL_IF_LOCAL=true DEPLOY_MODE=rollback exec bash ./deploy.sh "$target"

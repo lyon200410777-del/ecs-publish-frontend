@@ -1,13 +1,22 @@
-# Build outputs
+# Local builds and test outputs
 dist/
 node_modules/
+coverage/
+*.tsbuildinfo
+/backend/ecs-showcase
+/backend/ecs-showcase.exe
 
-# Environment secrets
+# Deployment configuration, state and SQLite snapshots
 .env
-deploy/.env
-deploy/.last_good_tag
+.env.*
+!.env.example
+/deploy/.runtime.env*
+/deploy/.last_good_release.json*
+/deploy/.last_good_tag
+/deploy/data/
+*.db
+*.db-*
 
-# Logs & OS files
 *.log
 .DS_Store
 Thumbs.db

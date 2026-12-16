@@ -1,41 +1,41 @@
-# Stage 1: Build hashed static assets & release manifest (zero external npm deps)
-FROM node:20-alpine AS builder
-
-WORKDIR /app
-
-ARG APP_VERSION=""
-ARG BUILD_SOURCE="Alibaba Cloud ACR"
-ARG ACR_REPOSITORY="hejingyuecs/ecs001"
-ARG GIT_SHA=""
-ARG GIT_TAG=""
-ARG GIT_BRANCH=""
-ARG COMMIT_MESSAGE=""
-
-ENV APP_VERSION=${APP_VERSION} \
-    BUILD_SOURCE=${BUILD_SOURCE} \
-    ACR_REPOSITORY=${ACR_REPOSITORY} \
-    GIT_SHA=${GIT_SHA} \
-    GIT_TAG=${GIT_TAG} \
-    GIT_BRANCH=${GIT_BRANCH} \
-    COMMIT_MESSAGE=${COMMIT_MESSAGE}
-
-COPY package.json VERSION ./
-COPY scripts ./scripts
-COPY src ./src
-
+FROM node:20-alpine AS frontend-builder
+WORKDIR /src/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
 RUN npm run build
 
-# Stage 2: Ultra-lightweight non-root Nginx runtime tailored for 2C2G ECS
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+FROM golang:1.24-alpine AS backend-builder
+WORKDIR /src/backend
+COPY backend/go.mod backend/go.sum ./
+RUN go mod download
+COPY backend/ ./
+COPY VERSION /src/VERSION
+ARG APP_VERSION=""
+ARG GIT_SHA=""
+ARG BUILD_TIME=""
+ARG ACR_REPOSITORY="hejingyuecs/ecs001"
+RUN version="${APP_VERSION:-$(tr -d '[:space:]' < /src/VERSION)}" && \
+    CGO_ENABLED=0 go build -trimpath \
+      -ldflags="-s -w -X 'main.Version=${version}' -X 'main.Commit=${GIT_SHA:-unknown}' -X 'main.BuildTime=${BUILD_TIME:-unknown}' -X 'main.ACRRepository=${ACR_REPOSITORY}'" \
+      -o /out/ecs-showcase ./cmd/ecs-showcase
 
-LABEL org.opencontainers.image.title="ecs-publish-frontend" \
-      org.opencontainers.image.description="CI/CD showcase frontend for Alibaba Cloud ACR + ECS (2C2G)" \
-      org.opencontainers.image.source="https://github.com/lyon200410777-del/ecs-publish-frontend"
-
-COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=builder /app/dist /usr/share/nginx/html
-
+FROM alpine:3.21
+RUN apk add --no-cache ca-certificates tzdata && \
+    addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app && \
+    mkdir -p /app /data && chown 10001:10001 /data
+WORKDIR /app
+COPY --from=backend-builder /out/ecs-showcase /usr/local/bin/ecs-showcase
+COPY --from=frontend-builder /src/frontend/dist /app/dist
+COPY content/ /app/content/
+ENV APP_ADDR=:8080 \
+    APP_DB_PATH=/data/showcase.db \
+    APP_CONTENT_DIR=/app/content \
+    APP_STATIC_DIR=/app/dist \
+    APP_MEM_LIMIT_MB=128
+USER 10001:10001
 EXPOSE 8080
-
 HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
+ENTRYPOINT ["/usr/local/bin/ecs-showcase"]
+CMD ["serve"]

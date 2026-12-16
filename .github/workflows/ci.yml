@@ -1,14 +1,11 @@
-name: CI Quality Gate & Container Smoke Test
+name: CI
 
 on:
   push:
-    branches:
-      - main
-    tags:
-      - "release-v*"
+    branches: [main]
+    tags: ["release-v*"]
   pull_request:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -20,90 +17,125 @@ concurrency:
 
 jobs:
   verify:
-    name: Lint, Unit Tests & Dockerfile Smoke Test
     runs-on: ubuntu-latest
-
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+          cache-dependency-path: backend/go.sum
 
-      - name: Verify release tag matches VERSION file
+      - name: Check release tag against VERSION
         if: startsWith(github.ref, 'refs/tags/release-v')
         run: |
-          TAG_VERSION="${GITHUB_REF_NAME#release-v}"
-          FILE_VERSION="$(tr -d '[:space:]' < VERSION)"
-          echo "Tag version:  ${TAG_VERSION}"
-          echo "VERSION file: ${FILE_VERSION}"
-          if [[ "${TAG_VERSION}" != "${FILE_VERSION}" ]]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match VERSION file (${FILE_VERSION}). Update VERSION before tagging."
+          version=$(tr -d '[:space:]' < VERSION)
+          if [[ "$GITHUB_REF_NAME" != "release-v$version" ]]; then
+            echo "::error::Expected release-v$version, got $GITHUB_REF_NAME"
             exit 1
           fi
 
-      - name: Run static lint & ops config checks
-        run: npm run lint
+      - name: Check deployment files and shell syntax
+        run: node scripts/check-ops.mjs
 
-      - name: Run unit tests
-        run: npm test
-
-      - name: Build production dist
-        run: npm run build
-
-      - name: Build /Dockerfile (exact Alibaba Cloud ACR build command)
+      - name: Typecheck, test and build frontend
+        working-directory: frontend
         run: |
-          docker build -f Dockerfile -t ecs-publish-frontend:ci-smoke .
-          docker images ecs-publish-frontend:ci-smoke --format "Image Size: {{.Size}}"
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
 
-      - name: Smoke test container under 2C2G resource limits
+      - name: Vet and test backend and validate content
+        working-directory: backend
         run: |
-          docker run -d \
-            --name ci-smoke-app \
-            -p 18080:8080 \
-            --memory=64m \
-            --memory-swap=64m \
-            --cpus=0.25 \
-            --security-opt=no-new-privileges:true \
+          go vet ./...
+          go test -v ./...
+          go run ./cmd/ecs-showcase check-content -dir ../content
+
+      - name: Build the ACR image without build arguments
+        run: docker build -f Dockerfile -t ecs-publish-frontend:ci-smoke .
+
+      - name: Smoke test the full stack under a 128 MiB limit
+        run: |
+          set -Eeuo pipefail
+          DATA_DIR=$(mktemp -d "$RUNNER_TEMP/ecs-smoke.XXXXXXXX")
+          cleanup() {
+            if (( $? != 0 )); then docker logs ci-smoke-app || true; fi
+            docker rm -f ci-smoke-app >/dev/null 2>&1 || true
+            sudo rm -rf -- "$DATA_DIR"
+          }
+          trap cleanup EXIT
+          sudo chown 10001:10001 "$DATA_DIR"
+          docker run -d --name ci-smoke-app \
+            -p 127.0.0.1:18080:8080 -v "$DATA_DIR:/data" \
+            --memory=128m --memory-swap=128m --cpus=0.5 \
+            --read-only --tmpfs /tmp --security-opt=no-new-privileges:true --cap-drop=ALL \
             ecs-publish-frontend:ci-smoke
 
-          for i in $(seq 1 15); do
-            if curl -fsS http://127.0.0.1:18080/healthz | grep -qx "ok"; then
-              echo "Health check passed on attempt ${i}"
-              break
-            fi
-            if [[ "${i}" -eq 15 ]]; then
-              echo "::error::Container failed /healthz probe"
-              docker logs ci-smoke-app
-              exit 1
-            fi
+          export BASE_URL=http://127.0.0.1:18080
+          EXPECTED_VERSION=$(tr -d '[:space:]' < VERSION)
+          export EXPECTED_VERSION
+          for attempt in {1..30}; do
+            if curl -fs --max-time 2 "$BASE_URL/healthz" | grep -qx ok; then break; fi
             sleep 1
           done
+          curl -fsS --max-time 3 "$BASE_URL/healthz" | grep -qx ok
 
-          EXPECTED_VERSION="$(tr -d '[:space:]' < VERSION)"
-          INFO_JSON="$(curl -fsS http://127.0.0.1:18080/build-info.json)"
-          echo "${INFO_JSON}"
-          echo "${INFO_JSON}" | grep -q "\"version\": \"${EXPECTED_VERSION}\""
-          echo "${INFO_JSON}" | grep -q "\"repository\": \"hejingyuecs/ecs001\""
+          docker exec ci-smoke-app /usr/local/bin/ecs-showcase record-release \
+            -version "${EXPECTED_VERSION}" -status live -image-digest "sha256:cismoke" \
+            -duration-sec 1 -note "CI smoke test"
 
-          curl -fsSI http://127.0.0.1:18080/ | grep -iq "x-content-type-options: nosniff"
-          curl -fsSI http://127.0.0.1:18080/build-info.json | grep -iq "cache-control: no-store"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          const { BASE_URL, EXPECTED_VERSION } = process.env
+          async function get(path) {
+            const res = await fetch(BASE_URL + path, { redirect: 'error', signal: AbortSignal.timeout(5000) })
+            assert.equal(res.status, 200, path)
+            console.log(path, res.status)
+            return res
+          }
+          const json = async path => (await get(path)).json()
+          const build = await json('/build-info.json')
+          assert.equal(build.version, EXPECTED_VERSION)
+          assert.equal(build.repository, 'hejingyuecs/ecs001')
+          const ready = await json('/api/v1/readyz')
+          assert.equal(ready.ok, true)
+          assert.equal(ready.journalMode, 'wal')
+          assert.equal(ready.memLimitMb, 128)
+          const overview = await json('/api/v1/overview')
+          assert.equal(overview.build.version, EXPECTED_VERSION)
+          for (const path of ['/api/v1/posts', '/api/v1/scripts', '/api/v1/repos']) {
+            assert.ok(Array.isArray(await json(path)), path)
+          }
+          const [release] = await json('/api/v1/releases')
+          assert.equal(release.version, EXPECTED_VERSION)
+          assert.equal(release.status, 'live')
+          assert.equal(release.imageDigest, 'sha256:cismoke')
+          assert.equal(release.durationSec, 1)
+          assert.equal(release.note, 'CI smoke test')
+          const page = await get('/')
+          assert.match(page.headers.get('content-type'), /^text\/html/i)
+          assert.equal(page.headers.get('x-content-type-options'), 'nosniff')
+          assert.ok(page.headers.get('content-security-policy'))
+          assert.match(await page.text(), /<div id="app">/)
+          NODE
 
-          STATS="$(docker stats --no-stream --format '{{.MemUsage}} / {{.CPUPerc}}' ci-smoke-app)"
-          echo "Container Runtime Usage (64m cap): ${STATS}"
+          docker exec ci-smoke-app /usr/local/bin/ecs-showcase backup -out /data/backups/smoke.db
+          sudo test -s "$DATA_DIR/backups/smoke.db"
 
+          SIZE=$(docker images ecs-publish-frontend:ci-smoke --format '{{.Size}}')
+          MEMORY=$(docker stats --no-stream --format '{{.MemUsage}}' ci-smoke-app)
           {
-            echo "## CI Verification Summary"
-            echo ""
-            echo "- **Version**: \`${EXPECTED_VERSION}\`"
-            echo "- **ACR Target**: \`hejingyuecs/ecs001:${EXPECTED_VERSION}\`"
-            echo "- **Container Runtime (64m cap)**: \`${STATS}\`"
-            echo "- **Health Endpoint**: \`GET /healthz -> 200 ok\`"
-            echo "- **Manifest Endpoint**: \`GET /build-info.json -> verified\`"
-          } >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Cleanup smoke test container
-        if: always()
-        run: docker rm -f ci-smoke-app >/dev/null 2>&1 || true
+            echo "## Full-stack smoke test · $EXPECTED_VERSION"
+            echo "- Image size: $SIZE"
+            echo "- Memory usage: $MEMORY"
+            echo "- SQLite WAL, release history and online backup passed"
+          } >> "$GITHUB_STEP_SUMMARY"

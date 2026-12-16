@@ -1,120 +1,57 @@
 # ecs-publish-frontend
 
-面向 **2C2G 阿里云公网 ECS** 的自动化 CI/CD 持续交付展示项目：基于 **GitHub Tag 发版 + GitHub Actions 质量门禁 + 阿里云 ACR 自动构建 (`hejingyuecs/ecs001`) + ECS Docker Compose 部署与自动回滚**。
+Vue 3 前端、Go 1.24 API 和 `content/` 一起打包成单个镜像。Go 在 `8080` 提供页面与接口，启动时同步内容到 SQLite WAL。容器以 `10001:10001` 运行，根文件系统只读，限制为 128 MiB 内存和 0.5 CPU。宿主机 Nginx 负责 HTTPS，Certbot 继续管理证书。
 
-上线后访问公网 ECS 页面，即可实时查看当前运行版本号、ACR 镜像标签、构建时间、`/healthz` 实时延迟探针、完整 5 阶段交付链路以及 `/build-info.json` 真实构建清单。
+## 发版到 ACR
 
-## 架构链路
-
-```text
-GitHub (lyon200410777-del/ecs-publish-frontend)
-  ├── Push / PR ──────────► GitHub Actions CI (Lint + 单元测试 + /Dockerfile 真实容器冒烟校验)
-  └── Tag release-v1.0.0 ─► 阿里云 ACR 自动构建 (hejingyuecs/ecs001)
-                              │  读取根目录 /Dockerfile（开启海外机器构建 + 缓存）
-                              │  产出不可变镜像: hejingyuecs/ecs001:1.0.0 (~20MB 压缩体积)
-                              ▼
-                     阿里云公网 ECS (2C2G)
-                       Docker Compose (mem_limit: 64m, cpus: 0.25, 非 Root Nginx)
-                       deploy.sh: 拉取镜像 → 启动容器 → 校验 /healthz 与版本号 → 失败自动回滚 → 清理旧镜像
-```
-
-## 2C2G ECS 运维加固亮点
-
-- **构建与运行彻底解耦**：ECS 零编译负担，只拉取阿里云 ACR 成品镜像。
-- **非 Root 极简容器**：`nginxinc/nginx-unprivileged:1.27-alpine`（UID 101，监听 `8080`，实际内存占用约 `10-15MB`）。
-- **硬性资源与磁盘防爆**：`mem_limit: 64m`、`cpus: 0.25`、`json-file` 日志轮转（`10m x 3`）、发版后自动清理过期旧镜像。
-- **健康校验与自动回滚**：`deploy.sh` 启动容器后自动校验 `/healthz` 和 `/build-info.json` 的 `version`，任一失败自动切回 `.last_good_tag`；同时保留当前与上一稳定镜像，支持 `bash rollback.sh` 本地离线秒级回滚。
-- **精准缓存策略**：CSS/JS 带 SHA-256 指纹并启用 `immutable` 缓存；`index.html` 与 `build-info.json` 强制 `no-store`，发版后浏览器刷新即见新版本。
-
-## 阿里云 ACR 控制台确认清单
-
-在阿里云 ACR 控制台进入仓库 `hejingyuecs/ecs001` → **构建**：
-
-| 配置项 | 推荐配置 |
-| :--- | :--- |
-| GitHub 源码仓库 | `lyon200410777-del/ecs-publish-frontend` |
-| 代码变更自动构建 | 开启 |
-| 海外机器构建 | **开启**（拉取 GitHub 源码与官方 Nginx/Node 基础镜像更稳定） |
-| 不使用缓存 | 关闭（开启分层缓存加速构建） |
-| 触发规则 | `release-v$version` |
-| Dockerfile 路径 | `/Dockerfile` |
-| 镜像 Tag | `$version` |
-
-## 首次触发 ACR 自动构建
-
-在阿里云 ACR 完成上述代码源绑定后，执行：
+1. 在阿里云 ACR 仓库 `hejingyuecs/ecs001` 绑定源码，构建上下文选仓库根目录，Dockerfile 路径填 `/Dockerfile`。将 Git 标签 `release-v$version` 映射为镜像标签 `$version`。
+2. 更新并提交根目录 `VERSION`，为每次发布使用新版本号。在仓库根目录执行以下命令。
 
 ```bash
-git tag -a release-v1.0.0 -m "Release v1.0.0"
-git push origin release-v1.0.0
+version=$(cat VERSION)
+git tag -a "release-v$version" -m "Release $version"
+git push origin "release-v$version"
 ```
 
-推送后约 1–2 分钟，可在 ACR 控制台构建日志看到 `hejingyuecs/ecs001:1.0.0` 构建并推送成功。
+GitHub Actions 校验标签、前后端、内容及运维脚本，构建镜像并在 128 MiB 限制下测试 HTTP、发布记录和在线备份。ACR 独立构建，确认 CI 通过且 ACR 镜像就绪后，在 ECS 上执行部署。GitHub Actions 无需登录 ECS。
 
-> 后续发布新版本（例如 `1.0.1`）时，先将根目录 `VERSION` 文件改为 `1.0.1` 并提交，再打标签 `release-v1.0.1` 并推送。CI 也会自动核对 Tag 与 `VERSION` 是否一致。
+本地可用 `docker build -f Dockerfile .` 复现构建。默认从 `VERSION` 取版本，可通过构建参数 `APP_VERSION`、`GIT_SHA`、`BUILD_TIME`、`ACR_REPOSITORY` 覆盖构建信息。
 
-## ECS 2C2G 端部署指南
+## 首次部署到 Ubuntu 24.04
 
-### 1. 首次初始化目录与环境
-
-在 ECS 服务器上执行：
+准备 Docker、Compose v2 或支持 `--env-file` 的 v1、Bash、curl、Python 3 和 flock。将 `deploy/` 的内容（含隐藏的 `.env.example`）复制到 ECS 的 `/opt/ecs-publish-frontend/`。以下命令在该目录内执行，使用同一个有 Docker 权限的账号登录和部署。
 
 ```bash
-mkdir -p /opt/ecs-publish-frontend
 cd /opt/ecs-publish-frontend
-```
-
-将本仓库 `deploy/` 目录下的 `docker-compose.yml`、`deploy.sh`、`rollback.sh`、`.env.example` 上传到 `/opt/ecs-publish-frontend/`，并配置 `.env`：
-
-```bash
-cp .env.example .env
-# 编辑 .env，将 ACR_IMAGE_REPO 改成你实际地域的 ACR 完整地址
-# 同地域 ECS 推荐用内网地址：registry-vpc.<region>.aliyuncs.com/hejingyuecs/ecs001
+cp -n .env.example .env
 vim .env
-
-chmod +x deploy.sh rollback.sh
-
-# 登录阿里云 ACR（替换为你的 ACR 地域域名与固定密码）
-docker login --username=<你的ACR账号> registry.<region>.aliyuncs.com
-```
-
-### 2. 部署指定版本（含自动健康检查与失败回滚）
-
-```bash
-cd /opt/ecs-publish-frontend
+docker login registry.cn-hangzhou.aliyuncs.com
+sudo install -d -o 10001 -g 10001 -m 0750 ./data
 bash deploy.sh 1.0.0
 ```
 
-### 3. 一键回滚
+`.env` 只写静态配置，每行 `KEY=value`，无需引号。按实例修改 `ACR_IMAGE_REPO` 和登录域名，同地域可用 VPC 地址。`ACR_REPOSITORY` 是公开展示的仓库名。保留默认 `127.0.0.1:8080`，将 `nginx-host.conf.example` 中的 `location /` 合入现有 HTTPS 站点，再执行 `sudo nginx -t && sudo systemctl reload nginx`。
+
+## 发布、回滚与备份
 
 ```bash
-# 回滚至上一稳定版本（读取 .last_good_tag）
-bash rollback.sh
-
-# 或回滚至任意指定历史版本
-bash rollback.sh 1.0.0
+bash backup-sqlite.sh            # 升级前生成在线快照，默认保留 7 天
+bash deploy.sh 1.0.1             # 替换为实际已构建的镜像标签
 ```
 
-### 4. 可选：在 GitHub Actions 界面一键触发 ECS 部署
+手动回到上一版用 `bash rollback.sh`，指定版本用 `bash rollback.sh 1.0.0`。单独备份并保留 14 天可运行 `RETAIN_DAYS=14 bash backup-sqlite.sh`。
 
-如需直接在 GitHub Actions 界面输入版本号部署或回滚 ECS（`.github/workflows/cd-ecs.yml`），在仓库 **Settings → Secrets and variables → Actions** 中添加以下 Secrets：
+- 发布脚本保持 `.env` 不变，以 `0600` 写入 `.runtime.env`。它验证 `/healthz`、`/api/v1/readyz`，默认还核对 `/build-info.json` 的版本。成功后仅保留本仓库当前与上一版的本地镜像标签。
+- 如果 Compose 启动或验证失败，脚本按 `.last_good_release.json` 自动回滚并再次验证。即使恢复成功，原发布仍返回非零退出码。首次部署失败且无基线时，用 `docker logs ecs-publish-frontend` 排查。
+- 回滚只切换应用镜像，始终沿用 `./data/showcase.db`。升级前确认旧镜像兼容新库结构。备份保存在 `./data/backups/`，建议定期复制到独立存储。不要直接复制运行中的数据库文件。
+- 发布记录可查 `/api/v1/releases`。写入失败时检查 `./data/release-fallback.jsonl`，按需补录。手动执行 Compose 命令时带上 `--env-file .runtime.env`，避免使用默认标签。
 
-| Secret 名称 | 说明 |
-| :--- | :--- |
-| `ECS_HOST` | 公网 ECS IP 或域名 |
-| `ECS_PORT` | SSH 端口（可选，默认 `22`） |
-| `ECS_USER` | SSH 登录用户（需有 Docker 权限） |
-| `ECS_SSH_KEY` | SSH 私钥内容 |
-| `ACR_IMAGE_REPO` | 完整镜像路径（如 `registry-vpc.cn-hangzhou.aliyuncs.com/hejingyuecs/ecs001`） |
-| `ACR_REGISTRY` | ACR 登录域名（可选，若 ECS 已登录可留空） |
-| `ACR_USERNAME` | ACR 用户名（可选） |
-| `ACR_PASSWORD` | ACR 密码（可选） |
+## 本地校验
 
-## 本地开发与校验
+在仓库根目录使用 Node 20、Go 1.24 和 Bash 执行。
 
 ```bash
-npm run lint      # 静态语法、Dockerfile/Nginx/Compose 及 Linux LF 行尾校验
-npm test          # 运行 Node 原生单元测试
-npm run build     # 构建 dist/ 与 build-info.json
-npm run preview   # 启动本地预览 http://127.0.0.1:8080（支持 /healthz）
+node scripts/check-ops.mjs
+(cd frontend && npm ci && npm run typecheck && npm test && npm run build)
+(cd backend && go vet ./... && go test ./... && go run ./cmd/ecs-showcase check-content -dir ../content)
 ```

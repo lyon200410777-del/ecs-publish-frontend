@@ -1,0 +1,106 @@
+[
+  {
+    "slug": "ecs-2c2g-cicd-architecture",
+    "display_weight": 98,
+    "cover_key": "cicd",
+    "pill_class": "pill-c1",
+    "published_at": "2026-12-16",
+    "read_time": "5 min",
+    "title": "在 2C2G 阿里云 ECS 上搭建全而轻的单容器 CI/CD 与自动回滚体系",
+    "excerpt": "把源码门禁与镜像构建留在海外，推送阿里云 ACR 后全链路切回国内 VPC 内网拉取；单容器承载 Vue 3 + Go + SQLite WAL，探针失败自动回退镜像且不动数据。",
+    "include_topology": true,
+    "script_slug": "",
+    "sections": [
+      {
+        "heading": "一、按网络边界切开 CI 和 CD",
+        "paragraph": "直接让 GitHub Actions 跨境 SSH 连接国内 ECS 极易丢包超时。把 CI 质量门禁留在 GitHub Actions，镜像构建交给开启海外加速的阿里云 ACR（触发规则 release-v$version -> $version）；镜像入库后，CD 段完全走国内机房与 VPC 内网拉取，彻底消除跨境抖动。"
+      },
+      {
+        "heading": "二、全而轻的单容器边界",
+        "bullets": [
+          "宿主机已有 Nginx + Certbot 负责 80/443 TLS 终结，避免容器内重复套娃 Nginx",
+          "单镜像多阶段构建：Node 20 编译 Vue 3，Go 静态编译托管 dist/ + /api/v1/*，常驻内存 ~20MB（128m 硬限额）",
+          "SQLite WAL 挂载在宿主机持久卷 /data，探针失败仅自动回退应用镜像，遵循 Expand-Contract 绝不自动回退数据库"
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "ssh-pam-async-notify",
+    "display_weight": 78,
+    "cover_key": "pam",
+    "pill_class": "pill-c2",
+    "published_at": "2026-12-14",
+    "read_time": "4 min",
+    "title": "Ubuntu 24.04 SSH 登录异步告警：PAM + systemd-run 安全实践",
+    "excerpt": "不引入 Python 或消息队列，用 20 行 Bash -p 与 systemd-run 临时任务实现不阻塞登录、隔离环境的 SSH open_session 通知。",
+    "include_topology": false,
+    "script_slug": "ops-ssh-session-hook",
+    "sections": [
+      {
+        "heading": "一、为什么不能同步发信",
+        "paragraph": "在 /etc/pam.d/sshd 的 session 阶段直接调用 SMTP，一旦邮件服务器波动就会卡住 SSH 登录。拆成 PAM 钩子快速派发 systemd-run 临时单元后，钩子 3 秒内收尾并恒返回 0，绝不阻断正常运维登录。"
+      },
+      {
+        "heading": "二、关键安全隔离",
+        "bullets": [
+          "#!/bin/bash -p 忽略登录环境中的 BASH_ENV 与导出函数",
+          "env -i 清空继承环境变量，systemd-run 设置 --expand-environment=no 与 RuntimeMaxSec=45s",
+          "通知脚本先过滤 ASCII 控制字符再交给统一发信器 ops-send-mail"
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "ubuntu-minimal-ecs-check",
+    "display_weight": 56,
+    "cover_key": "check",
+    "pill_class": "pill-c3",
+    "published_at": "2026-12-12",
+    "read_time": "3 min",
+    "title": "极简单机巡检设计：用原生工具覆盖 CPU、inode、Nginx 与 TLS 到期",
+    "excerpt": "所有外部采集命令统一包裹 10 秒超时保护；除了磁盘容量还核对 df -i、ss 端口监听、TLS 剩余 21 天阈值与 Certbot 定时器。",
+    "include_topology": false,
+    "script_slug": "ops-ecs-check",
+    "sections": [
+      {
+        "heading": "一、最小依赖覆盖高频单机故障",
+        "paragraph": "2C2G 单机常见故障集中在磁盘 inode 耗尽、Nginx 配置误改、证书临期未续期以及宿主机 CPU 抢占。脚本复用 vmstat、free、df、ss、openssl 与 systemctl，全程零第三方 Agent 常驻开销。"
+      },
+      {
+        "heading": "二、超时与缓冲隔离",
+        "bullets": [
+          "run() 封装 timeout --kill-after=2s 10s，单项采集卡死不影响整份报告输出",
+          "ops-send-mail 先收齐 Base64 正文再计时 30 秒提交 msmtp，避免慢采集耗尽 SMTP 超时窗口",
+          "支持 --no-mail 本地预览模式，方便排障与 CI 离线冒烟测试"
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "go-sqlite-wal-2c2g",
+    "display_weight": 44,
+    "cover_key": "sqlite",
+    "pill_class": "pill-c4",
+    "published_at": "2026-12-10",
+    "read_time": "4 min",
+    "title": "2C2G 小内存服务器选型：为什么用 Go + SQLite WAL 替代常驻数据库",
+    "excerpt": "单二进制静态编译、无 CGO 依赖、读写连接分离与单写队列，把整套全栈常驻内存压到 20MB 级别，同时用 VACUUM INTO 保障热备一致性。",
+    "include_topology": false,
+    "script_slug": "",
+    "sections": [
+      {
+        "heading": "一、省下 400MB 空载内存",
+        "paragraph": "个人展示与技术博客天然属于读多写少场景。省掉常驻 MySQL/PostgreSQL 后，整机几乎零后台内存抖动，Go 标准库 + pure-Go SQLite 在 WAL 模式下就能以亚毫秒延迟稳定响应并发读请求。"
+      },
+      {
+        "heading": "二、生产级 SQLite 落地细节",
+        "bullets": [
+          "WriteDB 限制 MaxOpenConns(1) 配合 busy_timeout=5000，杜绝 SQLITE_BUSY 锁冲突",
+          "ReadDB 使用只读连接池并发响应 /api/v1/* 请求，配合 /api/v1/readyz 真实探测数据库往返耗时",
+          "定时备份统一走在线 VACUUM INTO 生成一致性快照，严禁热拷贝正在写入的 .db 与 .db-wal 文件"
+        ]
+      }
+    ]
+  }
+]
