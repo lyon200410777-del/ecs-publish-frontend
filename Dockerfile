@@ -21,6 +21,17 @@ RUN apk add --no-cache tzdata && \
     mkdir -p /app /data/uploads && chown 10001:10001 /app /data/uploads
 WORKDIR /app
 COPY --from=backend-builder /src/backend/target/app.jar /app/app.jar
+# 逐个复制 7 个发布文件，防止打包 ECS 本机的 .env 和 data/。
+COPY deploy/docker-compose.yml /opt/deploy/
+COPY deploy/deploy.sh /opt/deploy/
+COPY deploy/rollback.sh /opt/deploy/
+COPY deploy/backup-mysql.sh /opt/deploy/
+COPY deploy/restore-mysql.sh /opt/deploy/
+COPY deploy/.env.example /opt/deploy/
+COPY deploy/nginx-host.conf.example /opt/deploy/
+RUN chown -R root:root /opt/deploy && \
+    chmod 0755 /opt/deploy/*.sh && \
+    chmod 0644 /opt/deploy/docker-compose.yml /opt/deploy/.env.example /opt/deploy/nginx-host.conf.example
 ENV APP_UPLOAD_DIR=/data/uploads \
     JAVA_OPTS="-Xms128m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC"
 USER 10001:10001

@@ -13,7 +13,7 @@ function opsFiles(dir = '') {
     const path = dir ? dir + '/' + entry.name : entry.name
     if (entry.isDirectory() && !excluded.has(entry.name) && !excluded.has(path)) return opsFiles(path)
     if (!entry.isFile()) return []
-    return /^(?:Dockerfile|VERSION|mvnw)$|\.(?:sh|ya?ml|cnf)$/.test(entry.name)
+    return /^(?:\.dockerignore|Dockerfile|VERSION|mvnw)$|\.(?:sh|ya?ml|cnf)$/.test(entry.name)
       || (dir === 'deploy' && entry.name.endsWith('.example'))
       || path.startsWith('content/scripts/') ? [path] : []
   })
@@ -27,12 +27,34 @@ for (const file of files) {
   assert(!source.includes('\r'), file + ' 必须使用 LF 换行')
   text.set(file, source)
 }
-for (const file of ['Dockerfile', 'VERSION', 'backend/mvnw', '.github/workflows/ci.yml', 'deploy/.env.example',
-  'deploy/docker-compose.yml', 'deploy/mysql/my.cnf', 'deploy/nginx-host.conf.example', 'deploy/deploy.sh',
-  'deploy/rollback.sh', 'deploy/backup-mysql.sh', 'deploy/restore-mysql.sh']) {
+const deployFiles = ['deploy/docker-compose.yml', 'deploy/deploy.sh', 'deploy/rollback.sh', 'deploy/backup-mysql.sh',
+  'deploy/restore-mysql.sh', 'deploy/.env.example', 'deploy/nginx-host.conf.example']
+for (const file of ['.dockerignore', 'Dockerfile', 'VERSION', 'backend/mvnw', '.github/workflows/ci.yml',
+  'deploy/mysql/my.cnf', ...deployFiles]) {
   assert(text.has(file), '缺少 ' + file)
 }
 assert(!text.has('deploy/backup-sqlite.sh'), '请移除旧版 SQLite 备份脚本')
+
+// 后匹配的规则优先，先排除本机配置和数据，最后只放行这 7 个文件。
+const rules = text.get('.dockerignore').split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('#'))
+const defaults = rules.slice(0, -deployFiles.length)
+const lastInclude = defaults.findLastIndex(rule => rule.startsWith('!'))
+for (const pattern of ['deploy', 'deploy/data', 'deploy/mysql', '**/.env*', '**/.runtime.env*']) {
+  assert(defaults.lastIndexOf(pattern) > lastInclude, '.dockerignore 必须排除 ' + pattern)
+}
+assert.deepEqual(rules.slice(-deployFiles.length).sort(), deployFiles.map(file => '!' + file).sort(),
+  '.dockerignore 末尾只能放行指定的 7 个发布文件')
+
+const instructions = text.get('Dockerfile').replace(/\\\n\s*/g, ' ').split('\n').map(line => line.trim())
+const runtime = instructions.findLastIndex(line => /^FROM\s/i.test(line))
+const user = instructions.indexOf('USER 10001:10001', runtime)
+const copies = instructions.filter(line => /^(?:COPY|ADD)\s+.*\bdeploy\b/i.test(line))
+assert.deepEqual(copies.sort(), deployFiles.map(file => 'COPY ' + file + ' /opt/deploy/').sort(),
+  'Dockerfile 必须逐个复制指定文件，不能复制整个 deploy/ 或使用通配符')
+for (const line of copies) {
+  const index = instructions.indexOf(line)
+  assert(index > runtime && index < user, '必须在运行阶段切换用户前执行 ' + line)
+}
 
 const version = text.get('VERSION').trim()
 const number = '(?:0|[1-9][0-9]*)'

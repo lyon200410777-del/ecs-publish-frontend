@@ -10,12 +10,15 @@ backend/uploads
 frontend/node_modules
 frontend/dist
 deploy
+deploy/data
+deploy/mysql
 .git
 .github
 docs
 scripts
 README.md
 **/.env*
+**/.runtime.env*
 **/.npmrc
 **/.git/
 **/*.log
@@ -23,3 +26,12 @@ README.md
 **/*.db-*
 **/*.exe
 backend/ecs-showcase
+
+# 只放行这 7 个发布文件，避免把 ECS 的 .env 和 data/ 带进构建上下文。
+!deploy/docker-compose.yml
+!deploy/deploy.sh
+!deploy/rollback.sh
+!deploy/backup-mysql.sh
+!deploy/restore-mysql.sh
+!deploy/.env.example
+!deploy/nginx-host.conf.example

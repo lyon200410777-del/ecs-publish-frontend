@@ -10,7 +10,7 @@
     </parent>
     <groupId>dev.showcase</groupId>
     <artifactId>ecs-showcase</artifactId>
-    <version>2.0.1</version>
+    <version>2.0.2</version>
     <properties>
         <java.version>21</java.version>
     </properties>
