@@ -1,18 +1,23 @@
 package dev.showcase;
 
 import dev.showcase.mapper.SiteMapper;
+import dev.showcase.service.ApiException;
 import dev.showcase.service.ContentSeedRunner;
+import dev.showcase.service.SiteService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
 
 import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
+import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -24,6 +29,9 @@ class BackendTests extends ApiTest {
                 .andExpect(header().string("X-Frame-Options", "DENY"))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
                 .andExpect(header().exists("Referrer-Policy"))
+                .andExpect(header().string("Permissions-Policy",
+                        "camera=(), microphone=(), geolocation=(), payment=(), usb=()"))
+                .andExpect(header().doesNotExist("Strict-Transport-Security"))
                 .andExpect(header().string("Content-Security-Policy", containsString("img-src 'self' data:")));
         var result = mvc.perform(get("/build-info.json")).andExpect(status().isOk()).andReturn();
         var info = json.readTree(result.getResponse().getContentAsByteArray());
@@ -33,6 +41,27 @@ class BackendTests extends ApiTest {
         String version = new ClassPathResource("VERSION").getContentAsString(StandardCharsets.UTF_8).trim();
         assertThat(info.path("version").asText()).isEqualTo(version);
         assertThat(ok(get(API + "/overview")).get("build")).isEqualTo(info);
+    }
+
+    @Test
+    void readyAndOverviewShareAShortLivedSnapshot(@Autowired SiteService site) throws Exception {
+        assertThat(site.runtime()).isSameAs(site.runtime());
+        assertThat(ok(get(API + "/readyz"))).isEqualTo(ok(get(API + "/overview")).get("runtime"));
+    }
+
+    @Test
+    void runtimeRetriesFailedProbesAndCanDisableCaching() {
+        var mapper = mock(SiteMapper.class);
+        when(mapper.ping()).thenThrow(new DataAccessResourceFailureException("offline")).thenReturn(0, 1);
+        var site = new SiteService(mapper, null, null, null, null, null, 5000);
+        assertThatThrownBy(site::runtime).isInstanceOf(DataAccessResourceFailureException.class);
+        assertThatThrownBy(site::runtime).isInstanceOf(ApiException.class);
+        assertThat(site.runtime()).isSameAs(site.runtime());
+        verify(mapper, times(3)).ping();
+
+        var uncached = new SiteService(mapper, null, null, null, null, null, 0);
+        assertThat(uncached.runtime()).isNotSameAs(uncached.runtime());
+        verify(mapper, times(5)).ping();
     }
 
     @Test

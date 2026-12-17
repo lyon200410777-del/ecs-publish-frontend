@@ -1,3 +1,12 @@
+server:
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      # 只信任宿主机反代的直连地址，不把同网桥的其他容器当作代理。
+      internal-proxies: ${APP_TRUSTED_PROXIES:127\.0\.0\.1|0:0:0:0:0:0:0:1|::1|172\.17\.0\.1}
+      remote-ip-header: X-Forwarded-For
+      protocol-header: X-Forwarded-Proto
+
 spring:
   datasource:
     url: ${APP_DB_URL:jdbc:mysql://localhost:3306/showcase?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
@@ -11,6 +20,7 @@ spring:
       add-mappings: false
   servlet:
     multipart:
+      resolve-lazily: true
       max-file-size: 5MB
       max-request-size: 6MB
 mybatis:
@@ -26,6 +36,7 @@ app:
   admin-password-hash: ${APP_ADMIN_PASSWORD_HASH:}
   deploy-token: ${APP_DEPLOY_TOKEN:}
   origin: ${APP_ORIGIN:}
+  require-https-origin: ${APP_REQUIRE_HTTPS_ORIGIN:false}
   upload-dir: ${APP_UPLOAD_DIR:./uploads}
   repository: ${ACR_REPOSITORY:hejingyuecs/ecs0001}
   commit: ${APP_COMMIT:unknown}

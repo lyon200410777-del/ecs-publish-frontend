@@ -2,7 +2,9 @@ package dev.showcase;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.showcase.service.PostService;
 import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
@@ -37,11 +39,19 @@ abstract class ApiTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate db;
+    @Autowired PostService posts;
 
     @DynamicPropertySource
     static void config(DynamicPropertyRegistry registry) {
-        String hash = new BCryptPasswordEncoder(4).encode("test-password");
+        String hash = new BCryptPasswordEncoder().encode("test-password");
         registry.add("app.admin-password-hash", () -> hash);
+        registry.add("app.view-flush-ms", () -> "3600000");
+    }
+
+    @AfterEach
+    void flushTestViews() {
+        // 内存计数不随测试事务回滚，先在本次事务内刷完，避免影响下个用例。
+        posts.flushViews();
     }
 
     MockHttpServletResponse signedIn() throws Exception {

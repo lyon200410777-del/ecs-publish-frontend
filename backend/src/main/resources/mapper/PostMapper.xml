@@ -13,11 +13,14 @@
     <select id="byId" resultType="dev.showcase.vo.ContentViews$Post">
         SELECT <include refid="card"/>, content_md FROM posts WHERE id = #{id}
     </select>
+    <select id="slugById" resultType="string">
+        SELECT slug FROM posts WHERE id = #{id}
+    </select>
     <select id="bySlug" resultType="dev.showcase.vo.ContentViews$Post">
         SELECT <include refid="card"/>, content_md FROM posts WHERE slug = #{slug}
     </select>
-    <update id="incrementViews">
-        UPDATE posts SET view_count = view_count + 1 WHERE slug = #{slug} AND status = 'PUBLISHED'
+    <update id="addViews">
+        UPDATE posts SET view_count = view_count + #{delta} WHERE slug = #{slug} AND status = 'PUBLISHED'
     </update>
     <insert id="insert">
         INSERT INTO posts (slug, title, excerpt, content_md, cover_key, pill_class, status,

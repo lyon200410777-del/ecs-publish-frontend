@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -34,11 +35,13 @@ public class AuthService {
     private final SessionStore sessions;
     private final RateLimiter limiter;
     private final BCryptPasswordEncoder encoder;
+    private final String dummyHash;
     private final AuditService audit;
     private final HttpServletRequest request;
     private final HttpServletResponse response;
 
     @Value("${app.origin}") private String origin;
+    @Value("${app.require-https-origin}") private boolean requireHttpsOrigin;
 
     public AuthService(AdminMapper admins, SessionStore sessions, RateLimiter limiter,
                        BCryptPasswordEncoder encoder, AuditService audit,
@@ -47,6 +50,7 @@ public class AuthService {
         this.sessions = sessions;
         this.limiter = limiter;
         this.encoder = encoder;
+        this.dummyHash = encoder.encode("unused-login-placeholder");
         this.audit = audit;
         this.request = request;
         this.response = response;
@@ -55,7 +59,10 @@ public class AuthService {
     @Transactional
     public User login(LoginInput input) {
         var user = admins.findUser(input.username());
-        if (user == null || !matches(input.password(), user.passwordHash())) {
+        // 未知用户也做一次 BCrypt 校验，降低通过耗时枚举用户名的风险。
+        String hash = user == null ? dummyHash : user.passwordHash();
+        boolean validPassword = matches(input.password(), hash);
+        if (user == null || !validPassword) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
         }
         String ip = request.getRemoteAddr();
@@ -112,7 +119,8 @@ public class AuthService {
     }
 
     private void cookie(String token, Duration duration) {
-        boolean secure = request.isSecure() || origin.startsWith("https://");
+        boolean httpsOrigin = origin.toLowerCase(Locale.ROOT).startsWith("https://");
+        boolean secure = requireHttpsOrigin || request.isSecure() || httpsOrigin;
         var cookie = ResponseCookie.from(AdminInterceptor.COOKIE, token)
                 .path("/api/v1/admin").maxAge(duration).httpOnly(true).secure(secure).sameSite("Strict").build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());

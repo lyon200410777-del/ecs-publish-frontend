@@ -1,13 +1,14 @@
 services:
   app:
-    image: ${ACR_IMAGE_REPO}:${IMAGE_TAG:-2.0.0}
+    image: ${ACR_IMAGE_REPO}:${IMAGE_TAG:-2.0.1}
     restart: unless-stopped
     network_mode: bridge
     extra_hosts: ["host.docker.internal:host-gateway"]
     ports: ["${BIND_ADDR:-127.0.0.1}:${HOST_PORT:-8080}:8080"]
     mem_limit: 576m
     read_only: true
-    tmpfs: [/tmp]
+    # multipart 临时文件与 JVM 共享容器内存，限制临时盘容量和执行权限。
+    tmpfs: ["/tmp:size=64m,noexec,nosuid,nodev"]
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
     volumes: ["./data/uploads:/data/uploads"]
@@ -16,6 +17,7 @@ services:
       APP_DB_USERNAME: "${MYSQL_USER:-showcase}"
       APP_DB_PASSWORD: "${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}"
       APP_ORIGIN: "${APP_ORIGIN:-}"
+      APP_REQUIRE_HTTPS_ORIGIN: "${APP_REQUIRE_HTTPS_ORIGIN:-true}"
       APP_ADMIN_USERNAME: "${APP_ADMIN_USERNAME:-}"
       APP_ADMIN_PASSWORD_HASH: "${APP_ADMIN_PASSWORD_HASH:-}"
       APP_DEPLOY_TOKEN: "${APP_DEPLOY_TOKEN:-}"

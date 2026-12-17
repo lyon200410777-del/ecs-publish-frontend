@@ -1,19 +1,30 @@
 package dev.showcase;
 
+import dev.showcase.dto.PostInput;
+import dev.showcase.mapper.PostMapper;
 import dev.showcase.security.Digests;
+import dev.showcase.service.AuditService;
+import dev.showcase.service.PostService;
 import jakarta.servlet.http.Cookie;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class ContentTests extends ApiTest {
     private static final String POST = """
@@ -26,6 +37,96 @@ class ContentTests extends ApiTest {
     private static final String REPO = """
             {"name":"new-repo","displayWeight":75,"visibility":"private","publicUrl":"","enabled":false}
             """;
+
+    @Test
+    void headDoesNotCountAndGetsDoNotWriteImmediately() throws Exception {
+        Cookie cookie = login();
+        var created = ok(body(post(ADMIN + "/posts").cookie(cookie), POST.replace("DRAFT", "PUBLISHED")));
+        String path = API + "/posts/new-post";
+        String adminPath = ADMIN + "/posts/" + created.get("id").asLong();
+        mvc.perform(head(path)).andExpect(status().isOk());
+        assertThat(ok(get(adminPath).cookie(cookie)).get("viewCount").asLong()).isZero();
+        assertThat(ok(get(path)).get("viewCount").asLong()).isOne();
+        assertThat(ok(get(path)).get("viewCount").asLong()).isEqualTo(2);
+        assertThat(ok(get(adminPath).cookie(cookie)).get("viewCount").asLong()).isEqualTo(2);
+        assertThat(ok(get(API + "/posts")).at("/0/viewCount").asLong()).isEqualTo(2);
+        assertThat(storedViews("new-post")).isZero();
+        posts.flushViews();
+        posts.flushViews();
+        assertThat(storedViews("new-post")).isEqualTo(2);
+        assertThat(ok(get(adminPath).cookie(cookie)).get("viewCount").asLong()).isEqualTo(2);
+    }
+
+    @Test
+    void shutdownRetriesFailedFlushWithNewViews(@Autowired PostMapper mapper) {
+        String slug = "ecs-2c2g-cicd-architecture";
+        long before = storedViews(slug);
+        var failing = mock(PostMapper.class, delegatesTo(mapper));
+        doThrow(new DataAccessResourceFailureException("offline")).when(failing).addViews(slug, 1);
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(PostService.class, () -> new PostService(failing, null, null));
+            context.refresh();
+            var service = context.getBean(PostService.class);
+            service.visit(slug, true);
+            service.flushViews();
+            assertThat(storedViews(slug)).isEqualTo(before);
+            assertThat(service.visit(slug, true).viewCount()).isEqualTo(before + 2);
+        }
+        // 容器关闭应重试失败批次，并带上失败后新增的浏览量。
+        assertThat(storedViews(slug)).isEqualTo(before + 2);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void conflictingRenameRollsBackViewsWithoutDroppingTheBuffer(@Autowired PostMapper mapper,
+                                                                @Autowired TransactionTemplate tx) throws Exception {
+        var service = new PostService(mapper, null, tx);
+        String slug = "go-sqlite-wal-2c2g";
+        long before = storedViews(slug);
+        var article = service.visit(slug, true);
+        String duplicate = POST.replace("new-post", "ecs-2c2g-cicd-architecture");
+        PostInput input = json.readValue(duplicate, PostInput.class);
+        assertThatThrownBy(() -> service.update(article.id(), input)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(storedViews(slug)).isEqualTo(before);
+        assertThat(service.get(article.id()).viewCount()).isEqualTo(before + 1);
+    }
+
+    @Test
+    void deleteDiscardsBufferedViewsWithoutWritingTheDeletedRow(@Autowired PostMapper mapper,
+                                                                @Autowired TransactionTemplate tx) throws Exception {
+        Cookie cookie = login();
+        String published = POST.replace("DRAFT", "PUBLISHED");
+        var created = ok(body(post(ADMIN + "/posts").cookie(cookie), published));
+        var tracked = mock(PostMapper.class, delegatesTo(mapper));
+        var service = new PostService(tracked, mock(AuditService.class), tx);
+        service.visit("new-post", true);
+        service.delete(created.get("id").asLong());
+        service.flushViews();
+        verify(tracked, never()).addViews(anyString(), anyLong());
+    }
+
+    @Test
+    void renamePreservesViewsAndReusedSlugsStartAtZero() throws Exception {
+        Cookie cookie = login();
+        String published = POST.replace("DRAFT", "PUBLISHED");
+        var created = ok(body(post(ADMIN + "/posts").cookie(cookie), published));
+        String url = ADMIN + "/posts/" + created.get("id").asLong();
+        ok(get(API + "/posts/new-post"));
+        String renamed = published.replace("new-post", "renamed");
+        assertThat(ok(body(put(url).cookie(cookie), renamed)).get("viewCount").asLong()).isOne();
+        assertThat(storedViews("renamed")).isOne();
+        assertThat(ok(get(API + "/posts/renamed")).get("viewCount").asLong()).isEqualTo(2);
+        ok(delete(url).cookie(cookie).header("Origin", ORIGIN));
+        ok(body(post(ADMIN + "/posts").cookie(cookie), published));
+        ok(body(post(ADMIN + "/posts").cookie(cookie), renamed));
+        posts.flushViews();
+        assertThat(storedViews("new-post")).isZero();
+        assertThat(storedViews("renamed")).isZero();
+    }
+
+    private long storedViews(String slug) {
+        return db.queryForObject("SELECT view_count FROM posts WHERE slug = ?", Long.class, slug);
+    }
 
     @Test
     void draftPublishEditAndDeletePost() throws Exception {
@@ -47,6 +148,7 @@ class ContentTests extends ApiTest {
         var edited = ok(body(put(url).cookie(cookie), POST.replace("Heading", "Revised")));
         assertThat(edited.get("contentMd").asText()).isEqualTo("## Revised");
         assertThat(edited.get("viewCount").asInt()).isEqualTo(2);
+        assertThat(storedViews("new-post")).isEqualTo(2);
         ok(delete(url).cookie(cookie).header("Origin", ORIGIN));
         api(get(url).cookie(cookie), 404);
         assertThat(audit(cookie)).contains("post.create", "post.update", "post.delete").doesNotContain("Revised");
@@ -56,18 +158,21 @@ class ContentTests extends ApiTest {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void concurrentViewsDoNotLoseIncrements() throws Exception {
         String slug = "go-sqlite-wal-2c2g";
-        long before = db.queryForObject("SELECT view_count FROM posts WHERE slug = ?", Long.class, slug);
+        long before = storedViews(slug);
         var results = new HashSet<Long>();
         try (var pool = Executors.newFixedThreadPool(6)) {
             var requests = new ArrayList<Future<Long>>();
+            var flushes = new ArrayList<Future<?>>();
             for (int i = 0; i < 24; i++) {
                 requests.add(pool.submit(() -> ok(get(API + "/posts/" + slug)).get("viewCount").asLong()));
+                if (i % 4 == 3) flushes.add(pool.submit(posts::flushViews));
             }
             for (var result : requests) results.add(result.get());
+            for (var flush : flushes) flush.get();
         }
         assertThat(results).hasSize(24).contains(before + 1, before + 24);
-        assertThat(db.queryForObject("SELECT view_count FROM posts WHERE slug = ?", Long.class, slug))
-                .isEqualTo(before + 24);
+        posts.flushViews();
+        assertThat(storedViews(slug)).isEqualTo(before + 24);
     }
 
     @Test

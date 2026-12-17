@@ -67,7 +67,8 @@ public class ContentSeedRunner implements ApplicationRunner {
 
     private void seedAdmin() {
         if (username.isBlank() && passwordHash.isBlank()) return;
-        if (username.isBlank() || username.length() > 64 || !passwordHash.matches("[$]2[aby][$][0-9]{2}[$][./A-Za-z0-9]{53}")) {
+        boolean validHash = passwordHash.matches("[$]2[aby][$]1[0-5][$][./A-Za-z0-9]{53}");
+        if (username.isBlank() || username.length() > 64 || !validHash) {
             throw new IllegalStateException("Invalid initial admin configuration");
         }
         admins.insertUser(username, passwordHash);

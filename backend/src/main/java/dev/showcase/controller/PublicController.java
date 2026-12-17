@@ -4,6 +4,7 @@ import dev.showcase.service.*;
 import dev.showcase.vo.ApiResponse;
 import dev.showcase.vo.ContentViews.*;
 import dev.showcase.vo.SiteViews.*;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.util.List;
@@ -53,8 +54,8 @@ public class PublicController {
     }
 
     @GetMapping("/api/v1/posts/{slug}")
-    ApiResponse<Post> post(@PathVariable String slug) {
-        return ApiResponse.ok(posts.visit(slug));
+    ApiResponse<Post> post(@PathVariable String slug, HttpServletRequest request) {
+        return ApiResponse.ok(posts.visit(slug, "GET".equals(request.getMethod())));
     }
 
     @GetMapping("/api/v1/scripts")

@@ -114,7 +114,8 @@ jobs:
           export APP_ADMIN_PASSWORD_HASH
           docker run -d --name ci-smoke-app --network "$NETWORK" \
             -p 127.0.0.1:18080:8080 -v "$UPLOADS:/data/uploads" \
-            --memory=576m --read-only --tmpfs /tmp --cap-drop=ALL --security-opt=no-new-privileges:true \
+            --memory=576m --read-only --tmpfs /tmp:size=64m,noexec,nosuid,nodev \
+            --cap-drop=ALL --security-opt=no-new-privileges:true \
             -e 'APP_DB_URL=jdbc:mysql://mysql:3306/showcase?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true' \
             -e "APP_DB_USERNAME=$MYSQL_USER" -e "APP_DB_PASSWORD=$MYSQL_PASSWORD" \
             -e "APP_ORIGIN=$BASE_URL" -e APP_ADMIN_USERNAME -e APP_ADMIN_PASSWORD_HASH -e APP_DEPLOY_TOKEN \
@@ -164,6 +165,8 @@ jobs:
           assert.match(page.headers.get('content-type'), /^text\/html/i)
           assert.equal(page.headers.get('x-content-type-options'), 'nosniff')
           assert.ok(page.headers.get('content-security-policy'))
+          assert.equal(page.headers.get('permissions-policy'),
+            'camera=(), microphone=(), geolocation=(), payment=(), usb=()')
           assert.match(await page.text(), /<div id="app">/)
 
           const login = await request('/api/v1/admin/login', json('POST', {
@@ -189,6 +192,9 @@ jobs:
           const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64')
           const form = new FormData()
           form.append('file', new Blob([png], { type: 'image/png' }), 'pixel.png')
+          const anonymous = await request('/api/v1/admin/uploads',
+            { method: 'POST', headers: { Origin: BASE_URL }, body: form }, 401)
+          assert.equal((await anonymous.json()).code, 401)
           const upload = await data(await request('/api/v1/admin/uploads', { method: 'POST', headers: admin, body: form }))
           assert.match(upload.url, /^\/uploads\/[0-9a-f-]+\.png$/)
           const image = await request(upload.url)
@@ -196,6 +202,7 @@ jobs:
           assert.deepEqual(Buffer.from(await image.arrayBuffer()), png)
 
           const first = await data(await request(postPath))
+          await request(postPath, { method: 'HEAD' })
           const second = await data(await request(postPath))
           assert.equal(first.contentMd, post.contentMd)
           assert.equal(first.viewCount, published.viewCount + 1)

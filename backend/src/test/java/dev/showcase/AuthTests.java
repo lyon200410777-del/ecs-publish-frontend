@@ -1,14 +1,96 @@
 package dev.showcase;
 
+import dev.showcase.security.AdminInterceptor;
 import dev.showcase.security.Digests;
+import dev.showcase.security.InMemoryRateLimiter;
+import dev.showcase.security.SessionStore;
+import dev.showcase.service.ContentSeedRunner;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
+import org.springframework.boot.autoconfigure.web.ServerProperties;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 
 class AuthTests extends ApiTest {
+    @MockitoSpyBean BCryptPasswordEncoder encoder;
+
+    @Test
+    void onlyLoopbackAndDockerGatewayAreTrustedByDefault(@Autowired ServerProperties server) {
+        assertThat(server.getForwardHeadersStrategy()).isEqualTo(ServerProperties.ForwardHeadersStrategy.NATIVE);
+        var remote = server.getTomcat().getRemoteip();
+        assertThat(remote.getRemoteIpHeader()).isEqualToIgnoringCase("X-Forwarded-For");
+        assertThat(remote.getProtocolHeader()).isEqualToIgnoringCase("X-Forwarded-Proto");
+        String proxies = remote.getInternalProxies();
+        assertThat("127.0.0.1").matches(proxies);
+        assertThat("::1").matches(proxies);
+        assertThat("0:0:0:0:0:0:0:1").matches(proxies);
+        assertThat("172.17.0.1").matches(proxies);
+        assertThat("172.17.0.2").doesNotMatch(proxies);
+        assertThat("192.168.1.1").doesNotMatch(proxies);
+    }
+
+    @Test
+    void loginWindowsAreBoundedAndResetIndependently() {
+        var limiter = new InMemoryRateLimiter();
+        for (int i = 0; i < 5; i++) {
+            assertThat(limiter.tryAcquire("oldest")).isTrue();
+            assertThat(limiter.tryAcquire("second")).isTrue();
+        }
+        for (int i = 2; i < 10_000; i++) assertThat(limiter.tryAcquire("ip-" + i)).isTrue();
+        assertThat(limiter.tryAcquire("oldest")).isFalse();
+        assertThat(limiter.tryAcquire("new")).isTrue();
+        assertThat(limiter.tryAcquire("second")).isFalse();
+        assertThat(limiter.tryAcquire("oldest")).isTrue();
+        for (int i = 1; i < 5; i++) assertThat(limiter.tryAcquire("new")).isTrue();
+        assertThat(limiter.tryAcquire("new")).isFalse();
+        limiter.reset("new");
+        assertThat(limiter.tryAcquire("new")).isTrue();
+    }
+
+    @Test
+    void productionRequiresAnAbsoluteHttpsOrigin(@Autowired SessionStore sessions) {
+        var limiter = new InMemoryRateLimiter();
+        for (String invalid : new String[]{"", "http://example.org", "https://example.org/", "https:///path",
+                "https://user@example.org", "https://example.org?q=1", "https://example.org#fragment",
+                "https://example.org:65536", "https://example.org:", "https://not a host"}) {
+            assertThatThrownBy(() -> new AdminInterceptor(sessions, limiter, invalid, true))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("APP_ORIGIN");
+        }
+        assertThatCode(() -> new AdminInterceptor(sessions, limiter, "https://example.org", true))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> new AdminInterceptor(sessions, limiter, "HTTPS://example.org:8443", true))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void unknownUsernameStillChecksABcryptHash() throws Exception {
+        api(body(post(ADMIN + "/login"), LOGIN.replace("admin", "unknown")), 401);
+        verify(encoder).matches(eq("test-password"), startsWith("$2a$10$"));
+    }
+
+    @Test
+    void seedRejectsOutOfRangeBcryptCosts(@Autowired AutowireCapableBeanFactory beans) {
+        var runner = beans.createBean(ContentSeedRunner.class);
+        String hash = db.queryForObject("SELECT password_hash FROM admin_users", String.class);
+        db.update("DELETE FROM admin_users");
+        for (String cost : new String[]{"09", "16"}) {
+            ReflectionTestUtils.setField(runner, "passwordHash", hash.replace("$10$", "$" + cost + "$"));
+            assertThatThrownBy(() -> runner.run(null)).isInstanceOf(IllegalStateException.class);
+        }
+    }
+
     @Test
     void requiresSameOriginForEveryWriteIncludingLogin() throws Exception {
         api(get(ADMIN + "/me"), 401);
@@ -59,16 +141,17 @@ class AuthTests extends ApiTest {
         Cookie first = login();
         Cookie second = login();
         String change = """
-                {"currentPassword":"test-password","newPassword":"next-password"}
+                {"currentPassword":"test-password","newPassword":"new-password"}
                 """;
+        api(body(put(ADMIN + "/password").cookie(first), change.replace("new-password", "12345678")), 400);
         api(body(put(ADMIN + "/password").cookie(first), change.replace("test-password", "wrong")), 400);
         ok(body(put(ADMIN + "/password").cookie(first), change));
         api(get(ADMIN + "/me").cookie(first), 401);
         api(get(ADMIN + "/me").cookie(second), 401);
         api(body(post(ADMIN + "/login"), LOGIN), 401);
-        ok(body(post(ADMIN + "/login"), LOGIN.replace("test-password", "next-password")));
+        ok(body(post(ADMIN + "/login"), LOGIN.replace("test-password", "new-password")));
         String hash = db.queryForObject("SELECT password_hash FROM admin_users", String.class);
-        assertThat(hash).startsWith("$2").doesNotContain("next-password");
+        assertThat(hash).startsWith("$2").doesNotContain("new-password");
     }
 
     @Test

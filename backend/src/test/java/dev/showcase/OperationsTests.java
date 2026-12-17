@@ -5,8 +5,10 @@ import dev.showcase.security.DeployInterceptor;
 import dev.showcase.service.ApiException;
 import dev.showcase.service.SiteService;
 import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.Part;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.HexFormat;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,6 +21,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.servlet.HandlerMapping;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -69,6 +72,32 @@ class OperationsTests extends ApiTest {
         assertThatThrownBy(() -> site.recordRelease(invalid)).isInstanceOf(DataIntegrityViolationException.class);
         assertThat(site.releases(10)).hasSize(1);
         assertThat(site.releases(1).getFirst().status()).isEqualTo("live");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"/api/v1/admin/uploads,http://localhost,401", "/api/v1/admin/uploads,https://other.test,403",
+            "/api/v1/overview,http://localhost,401", "/api/v1/overview,https://other.test,403",
+            "/api/v1/admin/login,http://localhost,401"})
+    void rejectsMultipartBeforeDispatchOrParsing(String path, String origin, int expected) throws Exception {
+        var request = new MockHttpServletRequest("POST", path) {
+            @Override
+            public Collection<Part> getParts() {
+                throw new AssertionError("Multipart body was parsed before authentication");
+            }
+        };
+        request.setContentType("MuLtIpArT/form-data; boundary=test");
+        request.addHeader("Origin", origin);
+        api(context -> request, expected);
+        assertThat(request.getAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE)).isNull();
+    }
+
+    @Test
+    void multipartAlwaysRequiresBothOriginAndValidSession() throws Exception {
+        var forged = new Cookie("admin_session", "forged");
+        api(post(ADMIN + "/uploads").contentType("multipart/form-data").cookie(forged).header("Origin", ORIGIN), 401);
+        api(post(ADMIN + "/uploads").contentType("multipart/form-data").cookie(login())
+                .header("Origin", "https://other.test"), 403);
+        api(get(API + "/posts").contentType("multipart/mixed").cookie(login()), 403);
     }
 
     @ParameterizedTest

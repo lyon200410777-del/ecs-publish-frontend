@@ -7,12 +7,24 @@ public final class ContentViews {
 
     public record PostCard(long id, String slug, String title, String excerpt, String coverKey,
                            String pillClass, String status, int displayWeight, boolean includeTopology,
-                           String scriptSlug, long viewCount, Instant publishedAt, Instant createdAt, Instant updatedAt) {}
+                           String scriptSlug, long viewCount, Instant publishedAt, Instant createdAt, Instant updatedAt) {
+        public PostCard withPendingViews(long delta) {
+            if (delta == 0) return this;
+            return new PostCard(id, slug, title, excerpt, coverKey, pillClass, status, displayWeight,
+                    includeTopology, scriptSlug, viewCount + delta, publishedAt, createdAt, updatedAt);
+        }
+    }
 
     public record Post(long id, String slug, String title, String excerpt, String coverKey,
                        String pillClass, String status, int displayWeight, boolean includeTopology,
                        String scriptSlug, long viewCount, Instant publishedAt, Instant createdAt, Instant updatedAt,
-                       String contentMd) {}
+                       String contentMd) {
+        public Post withPendingViews(long delta) {
+            if (delta == 0) return this;
+            return new Post(id, slug, title, excerpt, coverKey, pillClass, status, displayWeight,
+                    includeTopology, scriptSlug, viewCount + delta, publishedAt, createdAt, updatedAt, contentMd);
+        }
+    }
 
     public record ScriptCard(long id, String slug, int displayWeight, String tagline, String flow,
                              String sourcePath, int lineCount, String sha256, boolean enabled,

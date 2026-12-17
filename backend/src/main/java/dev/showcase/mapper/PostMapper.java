@@ -10,8 +10,9 @@ import org.apache.ibatis.annotations.Mapper;
 public interface PostMapper {
     List<PostCard> list(String status);
     Post byId(long id);
+    String slugById(long id);
     Post bySlug(String slug);
-    int incrementViews(String slug);
+    int addViews(String slug, long delta);
     void insert(PostInput post);
     int update(long id, PostInput post);
     int delete(long id);

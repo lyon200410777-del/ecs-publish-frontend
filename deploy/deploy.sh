@@ -11,6 +11,9 @@ SECONDS=0
 die() { echo "[错误] $*" >&2; exit 1; }
 valid_tag() { [[ $1 =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ ]]; }
 compose() { docker compose --env-file "$ENV_FILE" "$@"; }
+reject_symlink() {
+  [[ ! -L $1 ]] || die "拒绝使用符号链接：$1"
+}
 
 if (( $# != 1 )) || ! valid_tag "$NEW_TAG"; then
   die '用法：bash deploy.sh <标签>，标签最多 100 字符，首字符为字母、数字或下划线'
@@ -19,22 +22,33 @@ fi
 for tool in docker curl python3 flock; do
   command -v "$tool" >/dev/null || die "缺少命令：$tool"
 done
-exec 9>.runtime.env.lock
+reject_symlink .runtime.env.lock
+exec 9>>.runtime.env.lock
 flock -n 9 || die '本目录已有发布或恢复在运行'
+reject_symlink .runtime.env
+reject_symlink "$LAST_GOOD"
+reject_symlink ./data
+reject_symlink ./data/release-fallback.jsonl
 [[ -f .env ]] || die '请先复制 .env.example 为 .env 并填写配置'
 [[ -d ./data/uploads ]] || die '请先按 README 创建 ./data/uploads'
 mkdir -p ./data
 
 # 使用 Compose 的 dotenv 解析规则，保留单引号内的 BCrypt 哈希。
 unset IMAGE_TAG ACR_IMAGE_REPO ACR_REPOSITORY BIND_ADDR HOST_PORT MYSQL_HOST MYSQL_PORT \
-  MYSQL_DATABASE MYSQL_USER MYSQL_PASSWORD APP_ORIGIN APP_ADMIN_USERNAME APP_ADMIN_PASSWORD_HASH APP_DEPLOY_TOKEN
+  MYSQL_DATABASE MYSQL_USER MYSQL_PASSWORD APP_ORIGIN APP_REQUIRE_HTTPS_ORIGIN \
+  APP_ADMIN_USERNAME APP_ADMIN_PASSWORD_HASH APP_DEPLOY_TOKEN
 VERIFY_VERSION=$(sed -n 's/^VERIFY_VERSION=//p' .env | tail -n 1)
 VERIFY_VERSION=${VERIFY_VERSION:-true}
 [[ $VERIFY_VERSION == true || $VERIFY_VERSION == false ]] || die 'VERIFY_VERSION 只能是 true 或 false'
-DRAFT=$(mktemp .runtime.env.XXXXXX)
+DRAFT=
 STATE_DRAFT=
 trap 'rm -f -- "$DRAFT" "$STATE_DRAFT"' EXIT
 write_config() {
+  # 首次激活和自动回滚各用独占的新文件，已移走的临时路径不能再次打开写入。
+  if [[ -n $DRAFT ]]; then
+    rm -f -- "$DRAFT" || return 1
+  fi
+  DRAFT=$(mktemp .runtime.env.XXXXXX) || return 1
   {
     cat .env && printf '\nIMAGE_TAG=%s\n' "$1"
   } > "$DRAFT" && chmod 0600 "$DRAFT"
@@ -146,13 +160,17 @@ save_last_good() {
   digest=$(image_digest "$id")
   STATE_DRAFT=$(mktemp "$LAST_GOOD.XXXXXX")
   printf '{"tag":"%s","digest":"%s","imageId":"%s"}\n' "$tag" "$digest" "$id" > "$STATE_DRAFT"
-  mv -f -- "$STATE_DRAFT" "$LAST_GOOD"
+  reject_symlink "$LAST_GOOD"
+  mv -fT -- "$STATE_DRAFT" "$LAST_GOOD"
   STATE_DRAFT=
 }
 
 activate() {
   local tag=$1
-  write_config "$tag" && mv -f -- "$DRAFT" .runtime.env || return 1
+  write_config "$tag" || return 1
+  reject_symlink .runtime.env
+  mv -fT -- "$DRAFT" .runtime.env || return 1
+  DRAFT=
   ENV_FILE=.runtime.env
   if ! compose up -d --remove-orphans --pull never app; then
     echo "[错误] Compose 启动 $tag 失败" >&2
@@ -176,6 +194,8 @@ print(json.dumps(dict(version=tag, imageDigest=digest, status=status, note=note,
     return 0
   fi
   echo '[警告] 发版接口写入失败，追加到 ./data/release-fallback.jsonl' >&2
+  reject_symlink ./data
+  reject_symlink ./data/release-fallback.jsonl
   printf '%s,"deployedAt":"%s"}\n' "${payload%?}" "$(date -u +%FT%TZ)" >> ./data/release-fallback.jsonl
 }
 
