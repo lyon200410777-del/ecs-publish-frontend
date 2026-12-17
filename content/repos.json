@@ -2,13 +2,13 @@
   {
     "name": "ecs-publish-frontend",
     "display_weight": 96,
-    "language": "Vue · Go · Docker",
+    "language": "Vue · Java · Docker",
     "pill_class": "pill-c1",
     "visibility": "private",
     "public_url": "",
     "role": "CI/CD 全栈展示站",
-    "description": "本站点源码：Vue 3 + Go + SQLite WAL 单容器多阶段构建，直连阿里云 ACR hejingyuecs/ecs001，覆盖双探针与自动回滚。",
-    "architecture": "GitHub Tag → ACR 单镜像构建 → VPC 内网拉取 → Go 单容器 + SQLite WAL"
+    "description": "本站点源码：Vue 3 + Spring Boot 3（Java 21）单容器多阶段构建，内网桥接宿主机 MySQL 8.0，直连阿里云 ACR hejingyuecs/ecs0001，覆盖双探针与自动回滚。",
+    "architecture": "GitHub Tag → ACR 单镜像构建 → 云效 CD → VPC 内网拉取 → 应用单容器 + 宿主机 MySQL 8.0"
   },
   {
     "name": "ops-scripts",

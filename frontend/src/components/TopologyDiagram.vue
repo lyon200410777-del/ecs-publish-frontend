@@ -4,7 +4,7 @@ const nodes = [
   { x: 109, y: 100, w: 182, tone: 1, title: 'GitHub Monorepo', lines: ['ecs-publish-frontend', 'release-v$version'] },
   { x: 109, y: 224, w: 182, tone: 1, title: 'Actions CI 门禁', lines: ['Lint · Test · 脱敏', 'MySQL 全栈冒烟'] },
   { x: 295, y: 100, w: 142, tone: 4, title: 'ACR 构建机', lines: ['海外加速', '三阶段构建'] },
-  { x: 493, y: 100, w: 178, tone: 4, title: '阿里云 ACR', lines: ['hejingyuecs/ecs001', 'SHA-256 Digest'] },
+  { x: 493, y: 100, w: 178, tone: 4, title: '阿里云 ACR', lines: ['hejingyuecs/ecs0001', 'SHA-256 Digest'] },
   { x: 493, y: 224, w: 178, tone: 2, title: '国内 CD 链路', lines: ['deploy.sh · VPC 拉取'] },
   { x: 713, y: 100, w: 186, tone: 2, title: '宿主机 Nginx', lines: ['80/443 · Certbot TLS', '反向代理'] },
   { x: 713, y: 224, w: 186, tone: 1, title: 'Spring Boot + Vue 3', lines: ['576m · 127.0.0.1:8080', './data/uploads'] },

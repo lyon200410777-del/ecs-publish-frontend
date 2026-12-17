@@ -17,7 +17,7 @@ flowchart LR
   end
 
   subgraph CN["阿里云国内 · 零跨境 CD"]
-    ACRB --> ACR["阿里云 ACR\nhejingyuecs/ecs001:$version"]
+    ACRB --> ACR["阿里云 ACR\nhejingyuecs/ecs0001:$version"]
     ACR --> CD["国内 CD\ndeploy.sh · VPC 内网拉取"]
     subgraph ECS["ECS 2C2G（建议 +2G Swap）"]
       NGX["宿主机 Nginx + Certbot\n80/443 TLS 终结"] --> APP["app 容器（576m）\nSpring Boot 3 + Vue 3 dist\n127.0.0.1:8080 · UID 10001"]
@@ -34,12 +34,12 @@ flowchart LR
 
 | 容器 / 层 | 镜像 | 网络 | 内存硬限额 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
-| `app` | `hejingyuecs/ecs001:<tag>`（`temurin:21-jre-alpine`） | `127.0.0.1:8080:8080` | `576m` | 单 JAR 内嵌 Vue 3 `dist/`；JVM `-Xms128m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC`；非 root `10001` |
+| `app` | `hejingyuecs/ecs0001:<tag>`（`temurin:21-jre-alpine`） | `127.0.0.1:8080:8080` | `576m` | 单 JAR 内嵌 Vue 3 `dist/`；JVM `-Xms128m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC`；非 root `10001` |
 | `mysql` | `mysql:8.0` | 仅 Docker 内网（不暴露公网端口） | `512m` | 挂载 `./data/mysql` 与 `deploy/mysql/my.cnf`（仅设 `utf8mb4` 与防 OOM 底线：`innodb_buffer_pool_size=256M`、`performance_schema=OFF`） |
 | 宿主机 Nginx | 既有环境 | `80 / 443` | 宿主机 | 沿用现有 Certbot TLS，反代 `http://127.0.0.1:8080`，放开 `client_max_body_size 10m` |
 
 > [!TIP]
-> 继续保持 **1 个根 `/Dockerfile`、1 个 ACR 仓库（`hejingyuecs/ecs001`）**，现有 GitHub Webhook 与 `release-v$version -> $version` 规则无需改动。发版时**只更新 `app` 容器，绝不碰 `mysql` 容器与数据卷**。
+> 继续保持 **1 个根 `/Dockerfile`、1 个 ACR 仓库（`hejingyuecs/ecs0001`）**，现有 GitHub Webhook 与 `release-v$version -> $version` 规则无需改动。发版时**只更新 `app` 容器，绝不碰 `mysql` 容器与数据卷**。
 
 ---
 

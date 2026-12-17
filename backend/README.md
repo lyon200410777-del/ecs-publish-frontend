@@ -20,7 +20,7 @@ Maven 从仓库根目录读取 `VERSION`、`content/`，把已有的 `frontend/d
 | `APP_ORIGIN` | 外部站点的完整源，如 `https://example.org`，末尾不加斜杠。未设置时按请求推导。Nginx 终止 TLS 时可显式设置为 HTTPS 源以启用 Secure Cookie |
 | `APP_DEPLOY_TOKEN` | 内部发版请求通过 `X-Deploy-Token` 携带。未配置时该接口返回 404 |
 | `APP_UPLOAD_DIR` | 图片目录，默认 `./uploads`。容器中应指向持久卷 |
-| `APP_VERSION`、`ACR_REPOSITORY`、`APP_COMMIT`、`APP_BUILD_TIME` | 默认使用根版本文件、`hejingyuecs/ecs001`、`unknown` 和 Maven 构建时间 |
+| `APP_VERSION`、`ACR_REPOSITORY`、`APP_COMMIT`、`APP_BUILD_TIME` | 默认使用根版本文件、`hejingyuecs/ecs0001`、`unknown` 和 Maven 构建时间 |
 
 每个内容表只在空表时导入对应样例。首条发版以当前版本初始化为 `live`。清空某张内容表后重启会重新导入该表的样例。
 

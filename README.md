@@ -37,17 +37,19 @@ GRANT SELECT, INSERT, CREATE, DROP, ALTER, INDEX, REFERENCES, LOCK TABLES,
 
 将 `deploy/` 的内容（含隐藏文件）复制到部署目录，使用同一个有 Docker 权限的账户执行以下命令。
 
+新版 ACR 个人版要求使用专属 VPC 域名，请从 ACR 控制台 → 基本信息 → 专有网络复制实际域名，替换示例域名。
+
 ```bash
 umask 077
 cp -n .env.example .env
 sudo install -d -o 10001 -g 10001 -m 0750 ./data/uploads
-docker login registry-vpc.cn-beijing.aliyuncs.com
+docker login crpi-example-vpc.cn-beijing.personal.cr.aliyuncs.com
 ```
 
 在 `.env` 中设置 `ACR_IMAGE_REPO`、`MYSQL_PASSWORD` 和 `APP_ORIGIN`。数据库连接默认使用 `MYSQL_HOST=host.docker.internal`、`MYSQL_PORT=3306` 和 `showcase` 库及用户。含 `$` 等特殊字符的密码可用单引号包住。`APP_ORIGIN` 填写公开站点的 HTTPS 源，末尾省略斜杠。用配置好的镜像生成管理员密码的 BCrypt 哈希。
 
 ```bash
-IMAGE=registry-vpc.cn-beijing.aliyuncs.com/hejingyuecs/ecs001:2.0.0
+IMAGE=crpi-example-vpc.cn-beijing.personal.cr.aliyuncs.com/hejingyuecs/ecs0001:2.0.0
 docker pull "$IMAGE"
 read -rsp '管理员密码：' password
 printf '\n'

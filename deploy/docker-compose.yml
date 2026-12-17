@@ -20,7 +20,7 @@ services:
       APP_ADMIN_PASSWORD_HASH: "${APP_ADMIN_PASSWORD_HASH:-}"
       APP_DEPLOY_TOKEN: "${APP_DEPLOY_TOKEN:-}"
       APP_UPLOAD_DIR: /data/uploads
-      ACR_REPOSITORY: "${ACR_REPOSITORY:-hejingyuecs/ecs001}"
+      ACR_REPOSITORY: "${ACR_REPOSITORY:-hejingyuecs/ecs0001}"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 15s

@@ -27,7 +27,7 @@ app:
   deploy-token: ${APP_DEPLOY_TOKEN:}
   origin: ${APP_ORIGIN:}
   upload-dir: ${APP_UPLOAD_DIR:./uploads}
-  repository: ${ACR_REPOSITORY:hejingyuecs/ecs001}
+  repository: ${ACR_REPOSITORY:hejingyuecs/ecs0001}
   commit: ${APP_COMMIT:unknown}
   build-time: ${APP_BUILD_TIME:}
   version: ${APP_VERSION:}
