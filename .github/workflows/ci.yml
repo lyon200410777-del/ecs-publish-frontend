@@ -47,7 +47,7 @@ jobs:
       - name: Check deployment files and shell syntax
         run: |
           node scripts/check-ops.mjs
-          MYSQL_PASSWORD="$(openssl rand -hex 24)" MYSQL_ROOT_PASSWORD="$(openssl rand -hex 24)" \
+          MYSQL_PASSWORD="$(openssl rand -hex 24)" \
             docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml config --quiet
 
       - name: Typecheck, test and build frontend

@@ -12,16 +12,31 @@ bytes=$(gzip -dc -- "$backup" | wc -c)
 (( bytes > 0 )) || { echo '[错误] 备份没有 SQL 内容' >&2; exit 1; }
 
 cd "$(dirname -- "${BASH_SOURCE[0]}")"
-[[ -f .runtime.env ]] || { echo '请先部署并生成 .runtime.env' >&2; exit 1; }
+[[ -f .env ]] || { echo '请先配置 .env' >&2; exit 1; }
 exec 9>.runtime.env.lock
 flock -n 9 || { echo '本目录已有发布或恢复在运行' >&2; exit 1; }
 
-compose() { docker compose --env-file .runtime.env "$@"; }
-app_id=$(compose ps -q app)
+unset MYSQL_DATABASE MYSQL_USER MYSQL_PASSWORD MYSQL_PORT
+app_env=.env
+if [[ -f .runtime.env ]]; then app_env=.runtime.env; fi
+app_id=$(docker compose --env-file "$app_env" ps -q app)
 [[ -z $app_id ]] || { echo '请先停止 app 再恢复数据库' >&2; exit 1; }
 
-gzip -dc -- "$backup" | compose exec -T mysql sh -c '
-  export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
-  exec mysql -u root "$MYSQL_DATABASE"
-'
+# 恢复使用 .env 的数据库配置，即使 app 仍保留着上次发布配置。
+config=$(docker compose --env-file .env config --environment)
+while IFS= read -r setting; do
+  case $setting in
+    MYSQL_DATABASE=*) MYSQL_DATABASE=${setting#*=} ;;
+    MYSQL_USER=*) MYSQL_USER=${setting#*=} ;;
+    MYSQL_PASSWORD=*) MYSQL_PASSWORD=${setting#*=} ;;
+    MYSQL_PORT=*) MYSQL_PORT=${setting#*=} ;;
+    MYSQL_BACKUP_HOST=*) MYSQL_BACKUP_HOST=${setting#*=} ;;
+  esac
+done <<< "$config"
+unset config
+: "${MYSQL_PASSWORD:?请在 .env 设置 MYSQL_PASSWORD}"
+
+gzip -dc -- "$backup" | MYSQL_PWD="$MYSQL_PASSWORD" mysql --protocol=TCP \
+  --host="${MYSQL_BACKUP_HOST:-127.0.0.1}" --port="${MYSQL_PORT:-3306}" \
+  --user="${MYSQL_USER:-showcase}" --database="${MYSQL_DATABASE:-showcase}"
 echo "[恢复] 已导入 $backup"

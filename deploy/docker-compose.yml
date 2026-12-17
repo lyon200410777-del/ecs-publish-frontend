@@ -2,19 +2,17 @@ services:
   app:
     image: ${ACR_IMAGE_REPO}:${IMAGE_TAG:-2.0.0}
     restart: unless-stopped
-    depends_on:
-      mysql:
-        condition: service_healthy
+    network_mode: bridge
+    extra_hosts: ["host.docker.internal:host-gateway"]
     ports: ["${BIND_ADDR:-127.0.0.1}:${HOST_PORT:-8080}:8080"]
     mem_limit: 576m
     read_only: true
     tmpfs: [/tmp]
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
-    volumes:
-      - ./data/uploads:/data/uploads
+    volumes: ["./data/uploads:/data/uploads"]
     environment:
-      APP_DB_URL: "jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-showcase}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true"
+      APP_DB_URL: "jdbc:mysql://${MYSQL_HOST:-host.docker.internal}:${MYSQL_PORT:-3306}/${MYSQL_DATABASE:-showcase}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&allowPublicKeyRetrieval=true&sslMode=PREFERRED"
       APP_DB_USERNAME: "${MYSQL_USER:-showcase}"
       APP_DB_PASSWORD: "${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}"
       APP_ORIGIN: "${APP_ORIGIN:-}"
@@ -23,7 +21,6 @@ services:
       APP_DEPLOY_TOKEN: "${APP_DEPLOY_TOKEN:-}"
       APP_UPLOAD_DIR: /data/uploads
       ACR_REPOSITORY: "${ACR_REPOSITORY:-hejingyuecs/ecs001}"
-    networks: [private]
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 15s
@@ -35,32 +32,3 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-
-  mysql:
-    image: mysql:8.0
-    restart: unless-stopped
-    mem_limit: 512m
-    volumes:
-      - ./data/mysql:/var/lib/mysql
-      - ./mysql/my.cnf:/etc/mysql/conf.d/99-custom.cnf:ro
-    environment:
-      MYSQL_DATABASE: "${MYSQL_DATABASE:-showcase}"
-      MYSQL_USER: "${MYSQL_USER:-showcase}"
-      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}"
-      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}"
-    networks: [private]
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "--protocol=tcp", "-h", "127.0.0.1", "--silent"]
-      interval: 5s
-      timeout: 3s
-      start_period: 30s
-      retries: 15
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-networks:
-  private:
-    driver: bridge

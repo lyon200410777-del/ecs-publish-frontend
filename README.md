@@ -1,6 +1,6 @@
 # ECS Showcase
 
-Vue 3 和 Java 21 / Spring Boot 3.4 打包为一个应用镜像，配合 MySQL 8.0 运行。2 核 2 GiB ECS 建议增加 2 GiB Swap。Compose 限制 app 为 576 MiB、MySQL 为 512 MiB，应用默认只绑定宿主机 127.0.0.1:8080。
+Vue 3 和 Java 21 / Spring Boot 3.4 打包为一个应用镜像，连接 ECS 宿主机上的 MySQL 8.0。2 核 2 GiB ECS 建议增加 2 GiB Swap。Compose 只运行 app，内存上限为 576 MiB，默认绑定宿主机 127.0.0.1:8080。
 
 ## 构建和发版
 
@@ -8,19 +8,46 @@ Vue 3 和 Java 21 / Spring Boot 3.4 打包为一个应用镜像，配合 MySQL 8
 
 ## 首次部署
 
-在 ECS 安装 Docker 和 Compose v2，备齐 Bash、curl、Python 3、flock 和 gzip。将 `deploy/` 的内容（含隐藏文件和 `mysql/`）复制到部署目录，使用同一个有 Docker 权限的账户执行以下命令。
+在 ECS 上准备 Docker、Compose v2、MySQL 8.0 服务和客户端（`mysql`、`mysqldump`），以及 Bash、curl、Python 3、flock 和 gzip。启动 Docker，确认 `docker0` 的地址为 `172.17.0.1`，然后在宿主机 `/etc/mysql/mysql.conf.d/mysqld.cnf` 的 `[mysqld]` 中设置监听地址。
+
+```ini
+[mysqld]
+bind-address = 127.0.0.1,172.17.0.1
+```
+
+执行 `sudo systemctl restart mysql`。MySQL 启动时需要 `docker0` 已就绪，两项服务开机自启时可通过 `sudo systemctl edit mysql` 在 `[Unit]` 中添加 `Wants=docker.service` 和 `After=docker.service`。启用 UFW 且默认阻止入站时，可为默认网桥添加以下规则。
+
+```bash
+sudo ufw allow in on docker0 proto tcp from 172.17.0.0/16 to 172.17.0.1 port 3306
+```
+
+用 MySQL 管理账号执行以下 SQL，将两处占位值替换为同一个强密码。桥接账号供应用和 Flyway 使用，回环账号供宿主机备份和恢复使用。
+
+```sql
+CREATE DATABASE IF NOT EXISTS showcase CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE USER 'showcase'@'172.17.%' IDENTIFIED BY '替换为强密码';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES
+  ON showcase.* TO 'showcase'@'172.17.%';
+
+CREATE USER 'showcase'@'127.0.0.1' IDENTIFIED BY '替换为强密码';
+GRANT SELECT, INSERT, CREATE, DROP, ALTER, INDEX, REFERENCES, LOCK TABLES,
+  SHOW VIEW, CREATE VIEW, TRIGGER, CREATE ROUTINE, ALTER ROUTINE
+  ON showcase.* TO 'showcase'@'127.0.0.1';
+```
+
+将 `deploy/` 的内容（含隐藏文件）复制到部署目录，使用同一个有 Docker 权限的账户执行以下命令。
 
 ```bash
 umask 077
 cp -n .env.example .env
 sudo install -d -o 10001 -g 10001 -m 0750 ./data/uploads
-docker login registry.cn-hangzhou.aliyuncs.com
+docker login registry-vpc.cn-beijing.aliyuncs.com
 ```
 
-配置 `.env` 中的 `ACR_IMAGE_REPO`、两个 MySQL 密码和 `APP_ORIGIN`。`APP_ORIGIN` 填写公开站点的 HTTPS 源，末尾省略斜杠。复制已配置的 `ACR_IMAGE_REPO` 到以下命令，输入管理员密码并生成 BCrypt 哈希。
+在 `.env` 中设置 `ACR_IMAGE_REPO`、`MYSQL_PASSWORD` 和 `APP_ORIGIN`。数据库连接默认使用 `MYSQL_HOST=host.docker.internal`、`MYSQL_PORT=3306` 和 `showcase` 库及用户。含 `$` 等特殊字符的密码可用单引号包住。`APP_ORIGIN` 填写公开站点的 HTTPS 源，末尾省略斜杠。用配置好的镜像生成管理员密码的 BCrypt 哈希。
 
 ```bash
-IMAGE=registry.cn-hangzhou.aliyuncs.com/hejingyuecs/ecs001:2.0.0
+IMAGE=registry-vpc.cn-beijing.aliyuncs.com/hejingyuecs/ecs001:2.0.0
 docker pull "$IMAGE"
 read -rsp '管理员密码：' password
 printf '\n'
@@ -38,7 +65,9 @@ bash deploy.sh 2.0.0
 
 ## 更新、回滚和备份
 
-每次发布运行 `bash deploy.sh <镜像标签>`。脚本从 `.env` 生成权限为 0600 的 `.runtime.env`，等待 MySQL 就绪，只切换 app，并校验健康、数据库连通性和版本。切换失败时尝试恢复上一个健康镜像，原发布返回非零退出码。可用 `bash rollback.sh` 回到已记录的版本，或用 `bash rollback.sh <镜像标签>` 指定版本。发布记录可查 `/api/v1/releases`，写入失败时查看 `./data/release-fallback.jsonl`。
+每次发布运行 `bash deploy.sh <镜像标签>`。脚本从 `.env` 生成权限为 0600 的 `.runtime.env`，切换 app，并校验健康、宿主机 MySQL 连通性和版本。失败时尝试恢复上一个健康镜像，原发布返回非零退出码。可用 `bash rollback.sh` 回到已记录的版本，或用 `bash rollback.sh <镜像标签>` 指定版本。发布记录可查 `/api/v1/releases`，写入失败时查看 `./data/release-fallback.jsonl`。
+
+若从旧版 MySQL 容器迁移，在执行新版发布前先停止旧 app，使用旧版备份脚本导出，再用新版恢复脚本导入宿主机。新版发布会清理旧 MySQL 容器。
 
 ```bash
 bash backup-mysql.sh
@@ -47,7 +76,7 @@ bash restore-mysql.sh --confirm ./data/backups/备份文件名.sql.gz
 docker compose --env-file .runtime.env start app
 ```
 
-MySQL 在线备份保存到 `./data/backups/`，默认轮转 7 天。恢复会覆盖备份中的数据库表，请在确认恢复成功后再启动 app。上传图片位于 `./data/uploads/`，需单独备份。
+两个脚本读取 `.env`，从宿主机通过 TCP 连接 `127.0.0.1`，可用 `MYSQL_BACKUP_HOST` 覆盖。在线备份保存到 `./data/backups/`，默认保留 7 天。若库中有存储过程或函数，可为本机账号额外授予 `SHOW_ROUTINE` 以导出定义。恢复会覆盖备份中的表，确认成功后再启动 app。上传图片位于 `./data/uploads/`，需单独备份。
 
 ## 本地验证
 

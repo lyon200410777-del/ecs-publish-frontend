@@ -8,14 +8,14 @@ const nodes = [
   { x: 493, y: 224, w: 178, tone: 2, title: '国内 CD 链路', lines: ['deploy.sh · VPC 拉取'] },
   { x: 713, y: 100, w: 186, tone: 2, title: '宿主机 Nginx', lines: ['80/443 · Certbot TLS', '反向代理'] },
   { x: 713, y: 224, w: 186, tone: 1, title: 'Spring Boot + Vue 3', lines: ['576m · 127.0.0.1:8080', './data/uploads'] },
-  { x: 918, y: 224, w: 172, tone: 4, title: 'MySQL 8.0 容器', lines: ['512m · 仅内网', './data/mysql'] },
+  { x: 918, y: 224, w: 172, tone: 4, title: '宿主机 MySQL 8.0', lines: ['仅内网 · 桥接穿透', 'showcase 最小权限'] },
 ]
 </script>
 
 <template>
   <div class="max-w-full overflow-x-auto" tabindex="0" role="region" aria-label="部署拓扑图，可横向滚动">
     <svg class="block w-full min-w-[960px]" viewBox="0 0 1040 364" preserveAspectRatio="xMidYMid meet"
-      role="img" aria-label="宿主机 Nginx 转发至 Spring Boot 和 Vue 3，MySQL 8.0 仅内网访问，回滚仅影响应用">
+      role="img" aria-label="宿主机 Nginx 转发至 Spring Boot 和 Vue 3，应用通过内网桥接访问宿主机 MySQL 8.0，showcase 账号使用最小权限，回滚仅影响应用">
       <g fill="var(--content)" stroke="var(--border)" stroke-width="1.5">
         <rect x="4" y="4" width="376" height="356" rx="16" />
         <rect x="390" y="4" width="646" height="356" rx="16" />

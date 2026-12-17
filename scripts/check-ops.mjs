@@ -46,39 +46,29 @@ assert.equal(pom.match(/<\/parent>[\s\S]*?<version>([^<]+)<\/version>/)?.[1], ve
 
 const compose = text.get('deploy/docker-compose.yml')
 const services = compose.match(/^services:\n([\s\S]*?)(?=^\S|(?![\s\S]))/m)?.[1] ?? ''
-assert.deepEqual([...services.matchAll(/^ {2}([\w-]+):\s*$/gm)].map(match => match[1]).sort(), ['app', 'mysql'],
-  'Compose 必须包含 app 和 mysql 两个服务')
+assert.deepEqual([...services.matchAll(/^ {2}([^#\s][^:\n]*):/gm)].map(match => match[1]), ['app'],
+  'Compose 只能包含 app 服务')
 const app = services.match(/^ {2}app:\n([\s\S]*?)(?=^ {2}\S|(?![\s\S]))/m)[1]
-const mysql = services.match(/^ {2}mysql:\n([\s\S]*?)(?=^ {2}\S|(?![\s\S]))/m)[1]
+assert.deepEqual([...app.matchAll(/^    network_mode:[ \t]*(.*)$/gm)].map(match => match[1]), ['bridge'],
+  'Compose app 必须使用 bridge 网络模式')
 const expectedVersion = version.replace(/[.*+?^=()|[\]\\]/g, '\\$&')
-for (const [name, service, fields] of [
-  ['app', app, [
-    new RegExp('^    image: \\$\\{ACR_IMAGE_REPO\\}:\\$\\{IMAGE_TAG:-' + expectedVersion + '\\}$', 'm'),
-    /^    ports: \["\$\{BIND_ADDR:-127\.0\.0\.1}:\$\{HOST_PORT:-8080}:8080"\]$/m,
-    /^    depends_on:\n      mysql:\n        condition: service_healthy$/m,
-    /^    mem_limit: 576m$/m,
-    /^    read_only: true$/m,
-    /^    tmpfs: \[\/tmp\]$/m,
-    /^    security_opt: \[no-new-privileges:true\]$/m,
-    /^    cap_drop: \[ALL\]$/m,
-    /^      - \.\/data\/uploads:\/data\/uploads$/m,
-    /^    healthcheck:\n      test: .*\/healthz/m,
-  ]],
-  ['mysql', mysql, [
-    /^    image: mysql:8\.0$/m,
-    /^    mem_limit: 512m$/m,
-    /^      - \.\/data\/mysql:\/var\/lib\/mysql$/m,
-    /^      - \.\/mysql\/my\.cnf:\/etc\/mysql\/conf\.d\/99-custom\.cnf:ro$/m,
-    /^    healthcheck:\n      test: .*mysqladmin.*ping/m,
-  ]],
+for (const field of [
+  new RegExp('^    image: \\$\\{ACR_IMAGE_REPO\\}:\\$\\{IMAGE_TAG:-' + expectedVersion + '\\}$', 'm'),
+  /^    extra_hosts: \["host\.docker\.internal:host-gateway"\]$/m,
+  /^    ports: \["\$\{BIND_ADDR:-127\.0\.0\.1}:\$\{HOST_PORT:-8080}:8080"\]$/m,
+  /^    mem_limit: 576m$/m,
+  /^    read_only: true$/m,
+  /^    tmpfs: \[\/tmp\]$/m,
+  /^    security_opt: \[no-new-privileges:true\]$/m,
+  /^    cap_drop: \[ALL\]$/m,
+  /^    volumes: \["\.\/data\/uploads:\/data\/uploads"\]$/m,
+  /^    healthcheck:\n      test: .*\/healthz/m,
+  /^    logging:\n      driver: json-file\n      options:\n        max-size: "10m"\n        max-file: "3"$/m,
 ]) {
-  for (const field of [...fields, /^    networks: \[private\]$/m,
-    /^    logging:\n      driver: json-file\n      options:\n        max-size: "10m"\n        max-file: "3"$/m]) {
-    assert(field.test(service), 'Compose ' + name + ' 缺少配置 ' + field)
-  }
+  assert(field.test(app), 'Compose app 缺少配置 ' + field)
 }
-assert(/^networks:\n  private:\n    driver: bridge$/m.test(compose), 'Compose 需要私有桥接网络')
-assert(!/^    (?:ports|network_mode):/m.test(mysql), 'MySQL 必须只使用私有桥接网络')
+assert(!/^networks:/m.test(compose) && !/^    (?:networks|depends_on):/m.test(app),
+  'Compose app 直接使用 Docker 默认网桥')
 
 const shell = text.get('deploy/deploy.sh').replace(/^\s*#.*$/gm, '')
 for (const path of ['/healthz', '/api/v1/readyz', '/build-info.json', '/api/v1/internal/releases']) {
@@ -86,7 +76,7 @@ for (const path of ['/healthz', '/api/v1/readyz', '/build-info.json', '/api/v1/i
 }
 assert(shell.includes('ENV_FILE=.runtime.env') && shell.includes('--env-file "$ENV_FILE"'),
   'Compose 发布必须使用 .runtime.env')
-assert(shell.includes('up -d --no-deps --pull never app'), '发布和回滚必须限定为 app')
+assert(shell.includes('up -d --remove-orphans --pull never app'), '发布和回滚必须限定为 app')
 
 const envPath = String.raw`["']?(?:(?:[^\s]*\/)?\.env|\$\{?ENV_FILE\}?)["']?(?=\s|[;&|]|$)`
 const envWrite = new RegExp(String.raw`(?:>>?\s*${envPath}|\b(?:tee|mv|cp|rm|touch|install|sed\s+-\S*i\S*)\s+(?:\S+\s+)*${envPath})`)

@@ -26,8 +26,8 @@ flock -n 9 || die '本目录已有发布或恢复在运行'
 mkdir -p ./data
 
 # 使用 Compose 的 dotenv 解析规则，保留单引号内的 BCrypt 哈希。
-unset IMAGE_TAG ACR_IMAGE_REPO ACR_REPOSITORY BIND_ADDR HOST_PORT MYSQL_DATABASE MYSQL_USER \
-  MYSQL_PASSWORD MYSQL_ROOT_PASSWORD APP_ORIGIN APP_ADMIN_USERNAME APP_ADMIN_PASSWORD_HASH APP_DEPLOY_TOKEN
+unset IMAGE_TAG ACR_IMAGE_REPO ACR_REPOSITORY BIND_ADDR HOST_PORT MYSQL_HOST MYSQL_PORT \
+  MYSQL_DATABASE MYSQL_USER MYSQL_PASSWORD APP_ORIGIN APP_ADMIN_USERNAME APP_ADMIN_PASSWORD_HASH APP_DEPLOY_TOKEN
 VERIFY_VERSION=$(sed -n 's/^VERIFY_VERSION=//p' .env | tail -n 1)
 VERIFY_VERSION=${VERIFY_VERSION:-true}
 [[ $VERIFY_VERSION == true || $VERIFY_VERSION == false ]] || die 'VERIFY_VERSION 只能是 true 或 false'
@@ -62,25 +62,9 @@ print(token)
 {
   read -r ACR_IMAGE_REPO
   read -r BASE_URL
-  IFS= read -r APP_DEPLOY_TOKEN
+  IFS= read -r APP_DEPLOY_TOKEN || APP_DEPLOY_TOKEN=
 } <<< "$config"
 unset config
-
-wait_for_mysql() {
-  local mysql_id attempt
-  mysql_id=$(compose ps -q mysql)
-  if [[ -z $mysql_id ]]; then
-    [[ $MODE == deploy ]] || die 'MySQL 未运行，无法回滚应用'
-    compose up -d --no-recreate mysql
-    mysql_id=$(compose ps -q mysql)
-  fi
-  for attempt in {1..60}; do
-    if [[ $(docker inspect -f '{{.State.Health.Status}}' "$mysql_id") == healthy ]]; then return 0; fi
-    sleep 2
-  done
-  compose logs --tail 50 mysql >&2
-  die 'MySQL 健康检查超时'
-}
 
 probe() { curl --noproxy '*' -fsS --max-time 3 "$BASE_URL$1"; }
 api_ok() {
@@ -170,7 +154,7 @@ activate() {
   local tag=$1
   write_config "$tag" && mv -f -- "$DRAFT" .runtime.env || return 1
   ENV_FILE=.runtime.env
-  if ! compose up -d --no-deps --pull never app; then
+  if ! compose up -d --remove-orphans --pull never app; then
     echo "[错误] Compose 启动 $tag 失败" >&2
     return 1
   fi
@@ -219,7 +203,6 @@ auto_rollback() {
   echo '[错误] 应用未恢复，请检查 docker compose --env-file .runtime.env logs app' >&2
 }
 
-wait_for_mysql
 remember_previous
 IMAGE="$ACR_IMAGE_REPO:$NEW_TAG"
 if [[ ${SKIP_PULL_IF_LOCAL:-false} != true ]] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
