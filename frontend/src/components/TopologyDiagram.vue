@@ -2,20 +2,20 @@
 // 坐标都以节点中心为基准。两行中心在 y=100、224，卡片上下边缘各距中心 40。
 const nodes = [
   { x: 109, y: 100, w: 182, tone: 1, title: 'GitHub Monorepo', lines: ['ecs-publish-frontend', 'release-v$version'] },
-  { x: 109, y: 224, w: 182, tone: 1, title: 'Actions CI 门禁', lines: ['Lint · Test · 脱敏', '128m 容器冒烟 ✓'] },
-  { x: 295, y: 100, w: 142, tone: 4, title: 'ACR 构建机', lines: ['海外加速', '单 Dockerfile'] },
+  { x: 109, y: 224, w: 182, tone: 1, title: 'Actions CI 门禁', lines: ['Lint · Test · 脱敏', 'MySQL 全栈冒烟'] },
+  { x: 295, y: 100, w: 142, tone: 4, title: 'ACR 构建机', lines: ['海外加速', '三阶段构建'] },
   { x: 493, y: 100, w: 178, tone: 4, title: '阿里云 ACR', lines: ['hejingyuecs/ecs001', 'SHA-256 Digest'] },
   { x: 493, y: 224, w: 178, tone: 2, title: '国内 CD 链路', lines: ['deploy.sh · VPC 拉取'] },
-  { x: 713, y: 100, w: 186, tone: 2, title: '宿主机 Nginx', lines: ['80/443 · Certbot TLS', '反代 127.0.0.1:8080'] },
-  { x: 713, y: 224, w: 186, tone: 1, title: 'Go + Vue 3 单容器', lines: ['Non-Root · 128m', '/healthz · /readyz'] },
-  { x: 918, y: 224, w: 172, tone: 4, title: 'SQLite WAL', lines: ['持久卷 /data', 'VACUUM INTO 热备'] },
+  { x: 713, y: 100, w: 186, tone: 2, title: '宿主机 Nginx', lines: ['80/443 · Certbot TLS', '反向代理'] },
+  { x: 713, y: 224, w: 186, tone: 1, title: 'Spring Boot + Vue 3', lines: ['576m · 127.0.0.1:8080', './data/uploads'] },
+  { x: 918, y: 224, w: 172, tone: 4, title: 'MySQL 8.0 容器', lines: ['512m · 仅内网', './data/mysql'] },
 ]
 </script>
 
 <template>
   <div class="max-w-full overflow-x-auto" tabindex="0" role="region" aria-label="部署拓扑图，可横向滚动">
     <svg class="block w-full min-w-[960px]" viewBox="0 0 1040 364" preserveAspectRatio="xMidYMid meet"
-      role="img" aria-label="海外构建镜像推送至阿里云 ACR，国内 CD 部署至 ECS 单容器，回滚仅影响应用">
+      role="img" aria-label="宿主机 Nginx 转发至 Spring Boot 和 Vue 3，MySQL 8.0 仅内网访问，回滚仅影响应用">
       <g fill="var(--content)" stroke="var(--border)" stroke-width="1.5">
         <rect x="4" y="4" width="376" height="356" rx="16" />
         <rect x="390" y="4" width="646" height="356" rx="16" />
@@ -51,8 +51,8 @@ const nodes = [
           class="font-mono" fill="var(--code-foreground)" font-size="13">{{ line }}</text>
       </g>
       <g text-anchor="middle" font-size="13" font-weight="600">
-        <rect x="852" y="288" width="132" height="28" rx="14" fill="var(--chart-4)" fill-opacity=".12" />
-        <text x="918" y="307" fill="var(--chart-4)">7天本地快照</text>
+        <rect x="829" y="288" width="178" height="28" rx="14" fill="var(--chart-4)" fill-opacity=".12" />
+        <text x="918" y="307" fill="var(--chart-4)">7天热备 (mysqldump)</text>
         <text x="603" y="346" class="font-mono" fill="var(--chart-3)">↺ Auto-Rollback (App Only)</text>
       </g>
     </svg>

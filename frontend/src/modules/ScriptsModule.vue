@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import type { Script } from '../api'
-import ScriptPanel from '../components/ScriptPanel.vue'
+import { ref } from 'vue'
+import type { ScriptCard } from '../api'
+import ScriptDetail from '../components/ScriptDetail.vue'
 
-const props = defineProps<{ scripts: Script[] }>()
+const props = defineProps<{ scripts: ScriptCard[] }>()
 const selected = ref(props.scripts[0]?.slug)
-const current = computed(() => props.scripts.find(script => script.slug === selected.value))
 </script>
 
 <template>
@@ -16,7 +15,7 @@ const current = computed(() => props.scripts.find(script => script.slug === sele
         class="tab-link rounded-full border border-line px-3.5 py-2 font-mono text-[13px] font-semibold"
         @click="selected = script.slug">{{ script.slug }}</button>
     </div>
-    <ScriptPanel v-if="current" :key="current.slug" :script="current" />
+    <ScriptDetail v-if="selected" :key="selected" :slug="selected" />
     <p v-else class="card p-6 text-muted">暂无脚本</p>
   </section>
 </template>

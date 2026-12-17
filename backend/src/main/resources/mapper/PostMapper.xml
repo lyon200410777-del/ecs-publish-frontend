@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="dev.showcase.mapper.PostMapper">
+    <sql id="card">
+        id, slug, title, excerpt, cover_key, pill_class, status, display_weight, include_topology,
+        script_slug, view_count, published_at, created_at, updated_at
+    </sql>
+    <select id="list" resultType="dev.showcase.vo.ContentViews$PostCard">
+        SELECT <include refid="card"/> FROM posts
+        <if test="status != null">WHERE status = #{status}</if>
+        ORDER BY display_weight DESC, published_at DESC, slug
+    </select>
+    <select id="byId" resultType="dev.showcase.vo.ContentViews$Post">
+        SELECT <include refid="card"/>, content_md FROM posts WHERE id = #{id}
+    </select>
+    <select id="bySlug" resultType="dev.showcase.vo.ContentViews$Post">
+        SELECT <include refid="card"/>, content_md FROM posts WHERE slug = #{slug}
+    </select>
+    <update id="incrementViews">
+        UPDATE posts SET view_count = view_count + 1 WHERE slug = #{slug} AND status = 'PUBLISHED'
+    </update>
+    <insert id="insert">
+        INSERT INTO posts (slug, title, excerpt, content_md, cover_key, pill_class, status,
+                           display_weight, include_topology, script_slug, published_at)
+        VALUES (#{slug}, #{title}, #{excerpt}, #{contentMd}, #{coverKey}, #{pillClass}, #{status},
+                #{displayWeight}, #{includeTopology}, #{scriptSlug},
+                COALESCE(#{publishedAt}, CASE WHEN #{status} = 'PUBLISHED' THEN CURRENT_TIMESTAMP(3) END))
+    </insert>
+    <update id="update">
+        UPDATE posts
+        SET slug = #{post.slug}, title = #{post.title}, excerpt = #{post.excerpt},
+            content_md = #{post.contentMd}, cover_key = #{post.coverKey}, pill_class = #{post.pillClass},
+            status = #{post.status}, display_weight = #{post.displayWeight}, include_topology = #{post.includeTopology},
+            script_slug = #{post.scriptSlug}, updated_at = CURRENT_TIMESTAMP(3),
+            published_at = COALESCE(#{post.publishedAt}, published_at,
+                                    CASE WHEN #{post.status} = 'PUBLISHED' THEN CURRENT_TIMESTAMP(3) END)
+        WHERE id = #{id}
+    </update>
+    <delete id="delete">
+        DELETE FROM posts WHERE id = #{id}
+    </delete>
+</mapper>

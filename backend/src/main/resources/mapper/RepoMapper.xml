@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="dev.showcase.mapper.RepoMapper">
+    <sql id="fields">
+        id, name, display_weight, language, pill_class, visibility,
+        CASE WHEN visibility = 'public' THEN public_url ELSE '' END AS public_url,
+        `role`, description, architecture, enabled, created_at, updated_at
+    </sql>
+    <select id="list" resultType="dev.showcase.vo.ContentViews$Repo">
+        SELECT <include refid="fields"/> FROM repos
+        <if test="enabledOnly">WHERE enabled = TRUE</if>
+        ORDER BY display_weight DESC, name
+    </select>
+    <select id="byId" resultType="dev.showcase.vo.ContentViews$Repo">
+        SELECT <include refid="fields"/> FROM repos WHERE id = #{id}
+    </select>
+    <select id="byName" resultType="dev.showcase.vo.ContentViews$Repo">
+        SELECT <include refid="fields"/> FROM repos WHERE name = #{name}
+    </select>
+    <insert id="insert">
+        INSERT INTO repos (name, display_weight, language, pill_class, visibility, public_url, `role`,
+                           description, architecture, enabled)
+        VALUES (#{name}, #{displayWeight}, #{language}, #{pillClass}, #{visibility}, #{publicUrl}, #{role},
+                #{description}, #{architecture}, #{enabled})
+    </insert>
+    <update id="update">
+        UPDATE repos
+        SET name = #{repo.name}, display_weight = #{repo.displayWeight}, language = #{repo.language},
+            pill_class = #{repo.pillClass}, visibility = #{repo.visibility}, public_url = #{repo.publicUrl},
+            `role` = #{repo.role}, description = #{repo.description}, architecture = #{repo.architecture},
+            enabled = #{repo.enabled}, updated_at = CURRENT_TIMESTAMP(3)
+        WHERE id = #{id}
+    </update>
+    <delete id="delete">
+        DELETE FROM repos WHERE id = #{id}
+    </delete>
+</mapper>

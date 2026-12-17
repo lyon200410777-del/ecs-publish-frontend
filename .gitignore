@@ -3,19 +3,16 @@ dist/
 node_modules/
 coverage/
 *.tsbuildinfo
-/backend/ecs-showcase
-/backend/ecs-showcase.exe
+/backend/target/
+/backend/uploads/
 
-# Deployment configuration, state and SQLite snapshots
+# Deployment configuration, state, MySQL data, uploads and backups
 .env
 .env.*
 !.env.example
 /deploy/.runtime.env*
 /deploy/.last_good_release.json*
-/deploy/.last_good_tag
 /deploy/data/
-*.db
-*.db-*
 
 *.log
 .DS_Store

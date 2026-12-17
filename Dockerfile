@@ -5,37 +5,26 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM golang:1.24-alpine AS backend-builder
+FROM maven:3.9-eclipse-temurin-21-alpine AS backend-builder
 WORKDIR /src/backend
-COPY backend/go.mod backend/go.sum ./
-RUN go mod download
+COPY backend/pom.xml ./
+RUN mvn dependency:go-offline -B
 COPY backend/ ./
 COPY VERSION /src/VERSION
-ARG APP_VERSION=""
-ARG GIT_SHA=""
-ARG BUILD_TIME=""
-ARG ACR_REPOSITORY="hejingyuecs/ecs001"
-RUN version="${APP_VERSION:-$(tr -d '[:space:]' < /src/VERSION)}" && \
-    CGO_ENABLED=0 go build -trimpath \
-      -ldflags="-s -w -X 'main.Version=${version}' -X 'main.Commit=${GIT_SHA:-unknown}' -X 'main.BuildTime=${BUILD_TIME:-unknown}' -X 'main.ACRRepository=${ACR_REPOSITORY}'" \
-      -o /out/ecs-showcase ./cmd/ecs-showcase
+COPY content/ /src/content/
+COPY --from=frontend-builder /src/frontend/dist/ /src/frontend/dist/
+RUN mvn -B -DskipTests package
 
-FROM alpine:3.21
-RUN apk add --no-cache ca-certificates tzdata && \
+FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache tzdata && \
     addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app && \
-    mkdir -p /app /data && chown 10001:10001 /data
+    mkdir -p /app /data/uploads && chown 10001:10001 /app /data/uploads
 WORKDIR /app
-COPY --from=backend-builder /out/ecs-showcase /usr/local/bin/ecs-showcase
-COPY --from=frontend-builder /src/frontend/dist /app/dist
-COPY content/ /app/content/
-ENV APP_ADDR=:8080 \
-    APP_DB_PATH=/data/showcase.db \
-    APP_CONTENT_DIR=/app/content \
-    APP_STATIC_DIR=/app/dist \
-    APP_MEM_LIMIT_MB=128
+COPY --from=backend-builder /src/backend/target/app.jar /app/app.jar
+ENV APP_UPLOAD_DIR=/data/uploads \
+    JAVA_OPTS="-Xms128m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC"
 USER 10001:10001
 EXPOSE 8080
-HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
+HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
-ENTRYPOINT ["/usr/local/bin/ecs-showcase"]
-CMD ["serve"]
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar \"$@\"", "java"]

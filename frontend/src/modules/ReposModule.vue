@@ -2,13 +2,14 @@
 import { computed } from 'vue'
 import type { Repo } from '../api'
 import { computeWeightedSpans, spanClasses } from '../utils/bento'
+import { isSafeLink } from '../utils/markdown'
 import UiIcon from '../components/UiIcon.vue'
 
 const props = defineProps<{ repos: Repo[] }>()
 const tiles = computed(() => computeWeightedSpans(props.repos))
 
 function hasLink(repo: Repo) {
-  return repo.visibility === 'public' && /^https?:\/\//i.test(repo.publicUrl)
+  return repo.visibility === 'public' && /^https?:\/\//i.test(repo.publicUrl) && isSafeLink(repo.publicUrl)
 }
 </script>
 
@@ -33,7 +34,7 @@ function hasLink(repo: Repo) {
         <span v-else class="pill pill-ok">Public</span>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <span class="pill" :class="repo.pillClass">{{ repo.language }}</span>
+        <span v-if="repo.language" class="pill max-w-full whitespace-normal" :class="repo.pillClass || 'pill-muted'">{{ repo.language }}</span>
         <span class="text-sm font-semibold">{{ repo.role }}</span>
       </div>
       <p class="mb-1 text-sm leading-6 text-muted">{{ repo.description }}</p>

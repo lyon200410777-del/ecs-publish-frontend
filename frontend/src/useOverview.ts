@@ -2,7 +2,7 @@ import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { fetchOverview, fetchProbe, type Overview, type Runtime } from './api'
 
 export function useOverview() {
-  const overview = shallowRef<Overview>()
+  const overview = ref<Overview>()
   const runtime = shallowRef<Runtime>()
   const healthMs = ref<number>()
   const history = ref<number[]>([])

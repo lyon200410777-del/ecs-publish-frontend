@@ -4,8 +4,17 @@
 !backend/
 !content/
 
-**/node_modules/
-**/dist/
+backend/target
+backend/.cache
+backend/uploads
+frontend/node_modules
+frontend/dist
+deploy
+.git
+.github
+docs
+scripts
+README.md
 **/.env*
 **/.npmrc
 **/.git/

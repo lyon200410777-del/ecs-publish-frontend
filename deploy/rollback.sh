@@ -15,5 +15,5 @@ if [[ -z $target ]]; then
   target=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["tag"])' < .last_good_release.json)
 fi
 
-# 复用发布校验和记录流程，只切换镜像，保留当前 SQLite 数据。
+# 复用发布校验和记录流程，只切换 app 镜像。
 SKIP_PULL_IF_LOCAL=true DEPLOY_MODE=rollback exec bash ./deploy.sh "$target"

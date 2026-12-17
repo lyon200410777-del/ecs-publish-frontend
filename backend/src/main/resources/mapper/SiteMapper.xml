@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="dev.showcase.mapper.SiteMapper">
+    <select id="ping" resultType="int">
+        SELECT 1
+    </select>
+    <select id="stats" resultType="dev.showcase.vo.SiteViews$Stats">
+        SELECT COUNT(*) AS posts, COUNT(CASE WHEN status = 'PUBLISHED' THEN 1 END) AS published_posts,
+               COALESCE(SUM(view_count), 0) AS views,
+               (SELECT COUNT(*) FROM scripts) AS scripts, (SELECT COUNT(*) FROM repos) AS repos,
+               (SELECT COUNT(*) FROM releases) AS releases
+        FROM posts
+    </select>
+    <select id="releases" resultType="dev.showcase.vo.ContentViews$Release">
+        SELECT id, version, image_digest, status, duration_sec, note, deployed_at
+        FROM releases ORDER BY id DESC LIMIT #{limit}
+    </select>
+    <update id="retireLive">
+        UPDATE releases SET status = 'ok' WHERE status = 'live'
+    </update>
+    <insert id="insertRelease">
+        INSERT INTO releases (version, image_digest, status, duration_sec, note)
+        VALUES (#{version}, #{imageDigest}, #{status}, #{durationSec}, #{note})
+    </insert>
+</mapper>

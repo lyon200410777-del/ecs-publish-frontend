@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="dev.showcase.mapper.SessionMapper">
+    <insert id="create">
+        INSERT INTO admin_sessions (user_id, token_hash, ip, user_agent, expires_at)
+        VALUES (#{userId}, #{tokenHash}, #{ip}, #{userAgent}, #{expiresAt})
+    </insert>
+    <select id="find" resultType="dev.showcase.entity.AdminSession">
+        SELECT s.id, s.user_id, u.username
+        FROM admin_sessions s JOIN admin_users u ON u.id = s.user_id
+        WHERE s.token_hash = #{tokenHash} AND s.expires_at > CURRENT_TIMESTAMP(3)
+    </select>
+    <select id="list" resultType="dev.showcase.vo.AdminViews$Session">
+        SELECT id, ip, user_agent, expires_at, created_at, (id = #{currentId}) AS `current`
+        FROM admin_sessions
+        WHERE user_id = #{userId} AND expires_at > CURRENT_TIMESTAMP(3)
+        ORDER BY id DESC
+    </select>
+    <delete id="revoke">
+        DELETE FROM admin_sessions WHERE id = #{id} AND user_id = #{userId}
+    </delete>
+    <delete id="revokeAll">
+        DELETE FROM admin_sessions WHERE user_id = #{userId}
+    </delete>
+    <delete id="purgeExpired">
+        DELETE FROM admin_sessions WHERE expires_at &lt;= CURRENT_TIMESTAMP(3)
+    </delete>
+</mapper>

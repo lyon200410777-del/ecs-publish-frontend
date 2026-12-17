@@ -5,55 +5,95 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-function filesIn(dir, pattern) {
-  return readdirSync(join(root, dir), { withFileTypes: true })
-    .filter(entry => entry.isFile() && pattern.test(entry.name))
-    .map(entry => `${dir}/${entry.name}`)
+const excluded = new Set(['.git', '.agents', '.codex', '.aws', '.cache', 'node_modules', 'target', 'dist',
+  'coverage', 'deploy/data', 'backend/uploads'])
+
+function opsFiles(dir = '') {
+  return readdirSync(join(root, dir), { withFileTypes: true }).flatMap(entry => {
+    const path = dir ? dir + '/' + entry.name : entry.name
+    if (entry.isDirectory() && !excluded.has(entry.name) && !excluded.has(path)) return opsFiles(path)
+    if (!entry.isFile()) return []
+    return /^(?:Dockerfile|VERSION|mvnw)$|\.(?:sh|ya?ml|cnf)$/.test(entry.name)
+      || (dir === 'deploy' && entry.name.endsWith('.example'))
+      || path.startsWith('content/scripts/') ? [path] : []
+  })
 }
 
-const deploy = filesIn('deploy', /\.(sh|ya?ml|example)$/)
-const contentScripts = filesIn('content/scripts', /./)
-const scripts = [...deploy.filter(file => file.endsWith('.sh')), ...contentScripts]
-const files = ['Dockerfile', 'VERSION', ...deploy, ...contentScripts, ...filesIn('.github/workflows', /\.ya?ml$/)]
+const files = opsFiles()
+const scripts = files.filter(file => file.endsWith('.sh') || file.startsWith('content/scripts/'))
 const text = new Map()
 for (const file of files) {
   const source = readFileSync(join(root, file), 'utf8')
-  assert(!source.includes('\r'), `${file}: 请使用 LF 换行`)
+  assert(!source.includes('\r'), file + ' 必须使用 LF 换行')
   text.set(file, source)
 }
+for (const file of ['Dockerfile', 'VERSION', 'backend/mvnw', '.github/workflows/ci.yml', 'deploy/.env.example',
+  'deploy/docker-compose.yml', 'deploy/mysql/my.cnf', 'deploy/nginx-host.conf.example', 'deploy/deploy.sh',
+  'deploy/rollback.sh', 'deploy/backup-mysql.sh', 'deploy/restore-mysql.sh']) {
+  assert(text.has(file), '缺少 ' + file)
+}
+assert(!text.has('deploy/backup-sqlite.sh'), '请移除旧版 SQLite 备份脚本')
 
 const version = text.get('VERSION').trim()
 const number = '(?:0|[1-9][0-9]*)'
-const pre = `(?:${number}|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)`
-const semver = new RegExp(`^${number}\\.${number}\\.${number}(?:-${pre}(?:\\.${pre})*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`)
-assert(semver.test(version), `VERSION 不是有效的 SemVer 版本号：${version}`)
+const pre = '(?:' + number + '|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)'
+const semver = new RegExp('^' + number + '\\.' + number + '\\.' + number
+  + '(?:-' + pre + '(?:\\.' + pre + ')*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$')
+assert(semver.test(version), 'VERSION 需要有效的 SemVer 版本号，当前为 ' + version)
+const pom = readFileSync(join(root, 'backend/pom.xml'), 'utf8')
+assert.equal(pom.match(/<\/parent>[\s\S]*?<version>([^<]+)<\/version>/)?.[1], version,
+  'backend/pom.xml 项目版本需要与 VERSION 一致')
 
 const compose = text.get('deploy/docker-compose.yml')
-for (const field of [
-  /^\s*mem_limit:\s*128m\s*$/m,
-  /^\s*memswap_limit:\s*128m\s*$/m,
-  /^\s*cpus:\s*0\.50?\s*$/m,
-  /^\s*read_only:\s*true\s*$/m,
-  /^\s*-\s*["']?no-new-privileges:true["']?\s*$/m,
-  /^\s*-\s*["']?\.\/data:\/data["']?\s*$/m,
-  /^\s*healthcheck:\s*\n\s+test:.*\/healthz/m,
+const services = compose.match(/^services:\n([\s\S]*?)(?=^\S|(?![\s\S]))/m)?.[1] ?? ''
+assert.deepEqual([...services.matchAll(/^ {2}([\w-]+):\s*$/gm)].map(match => match[1]).sort(), ['app', 'mysql'],
+  'Compose 必须包含 app 和 mysql 两个服务')
+const app = services.match(/^ {2}app:\n([\s\S]*?)(?=^ {2}\S|(?![\s\S]))/m)[1]
+const mysql = services.match(/^ {2}mysql:\n([\s\S]*?)(?=^ {2}\S|(?![\s\S]))/m)[1]
+const expectedVersion = version.replace(/[.*+?^=()|[\]\\]/g, '\\$&')
+for (const [name, service, fields] of [
+  ['app', app, [
+    new RegExp('^    image: \\$\\{ACR_IMAGE_REPO\\}:\\$\\{IMAGE_TAG:-' + expectedVersion + '\\}$', 'm'),
+    /^    ports: \["\$\{BIND_ADDR:-127\.0\.0\.1}:\$\{HOST_PORT:-8080}:8080"\]$/m,
+    /^    depends_on:\n      mysql:\n        condition: service_healthy$/m,
+    /^    mem_limit: 576m$/m,
+    /^    read_only: true$/m,
+    /^    tmpfs: \[\/tmp\]$/m,
+    /^    security_opt: \[no-new-privileges:true\]$/m,
+    /^    cap_drop: \[ALL\]$/m,
+    /^      - \.\/data\/uploads:\/data\/uploads$/m,
+    /^    healthcheck:\n      test: .*\/healthz/m,
+  ]],
+  ['mysql', mysql, [
+    /^    image: mysql:8\.0$/m,
+    /^    mem_limit: 512m$/m,
+    /^      - \.\/data\/mysql:\/var\/lib\/mysql$/m,
+    /^      - \.\/mysql\/my\.cnf:\/etc\/mysql\/conf\.d\/99-custom\.cnf:ro$/m,
+    /^    healthcheck:\n      test: .*mysqladmin.*ping/m,
+  ]],
 ]) {
-  assert(field.test(compose), `docker-compose.yml 缺少或配置错误：${field}`)
+  for (const field of [...fields, /^    networks: \[private\]$/m,
+    /^    logging:\n      driver: json-file\n      options:\n        max-size: "10m"\n        max-file: "3"$/m]) {
+    assert(field.test(service), 'Compose ' + name + ' 缺少配置 ' + field)
+  }
 }
+assert(/^networks:\n  private:\n    driver: bridge$/m.test(compose), 'Compose 需要私有桥接网络')
+assert(!/^    (?:ports|network_mode):/m.test(mysql), 'MySQL 必须只使用私有桥接网络')
 
 const shell = text.get('deploy/deploy.sh').replace(/^\s*#.*$/gm, '')
-for (const path of ['/healthz', '/api/v1/readyz', '/build-info.json']) {
-  assert(shell.includes(path), `deploy.sh 缺少探针：${path}`)
+for (const path of ['/healthz', '/api/v1/readyz', '/build-info.json', '/api/v1/internal/releases']) {
+  assert(shell.includes(path), 'deploy.sh 缺少 ' + path)
 }
-assert(shell.includes('--env-file .runtime.env'), 'Compose 必须使用 .runtime.env')
-// 拦截直接重定向、覆盖、原地编辑和旧版 ENV_FILE 写法，放行 .env 读取及 .runtime.env 写入。
+assert(shell.includes('ENV_FILE=.runtime.env') && shell.includes('--env-file "$ENV_FILE"'),
+  'Compose 发布必须使用 .runtime.env')
+assert(shell.includes('up -d --no-deps --pull never app'), '发布和回滚必须限定为 app')
+
 const envPath = String.raw`["']?(?:(?:[^\s]*\/)?\.env|\$\{?ENV_FILE\}?)["']?(?=\s|[;&|]|$)`
-const envWrite = new RegExp(String.raw`(?:>>?\s*|\b(?:tee|mv|cp|rm|touch|install|sed\s+-\S*i\S*)\s+(?:\S+\s+)*)${envPath}`)
+const envWrite = new RegExp(String.raw`(?:>>?\s*${envPath}|\b(?:tee|mv|cp|rm|touch|install|sed\s+-\S*i\S*)\s+(?:\S+\s+)*${envPath})`)
 for (const line of shell.split('\n')) {
-  assert(!envWrite.test(line), `deploy.sh 不得改写 .env：${line.trim()}`)
+  assert(!envWrite.test(line), 'deploy.sh 不得改写 .env，命中 ' + line.trim())
 }
 
-// Windows 的 System32\bash.exe 可能只是未启用的 WSL 启动器。
 const candidates = ['bash']
 if (process.platform === 'win32' && process.env.ProgramFiles) {
   candidates.push(join(process.env.ProgramFiles, 'Git', 'bin', 'bash.exe'))
@@ -63,10 +103,10 @@ if (bash) {
   for (const file of scripts) {
     const result = spawnSync(bash, ['-n', file], { cwd: root, stdio: 'inherit' })
     if (result.error) throw result.error
-    assert.equal(result.status, 0, `bash -n 失败：${file}`)
+    assert.equal(result.status, 0, 'bash -n 失败，文件为 ' + file)
   }
-  console.log(`bash -n 通过，共 ${scripts.length} 个脚本`)
+  console.log('bash -n 通过，共 ' + scripts.length + ' 个脚本')
 } else {
   console.warn('未找到可用的 Bash，跳过 bash -n')
 }
-console.log(`运维检查通过，版本 ${version}，${files.length} 个文件均为 LF`)
+console.log('运维检查通过，版本 ' + version + '，' + files.length + ' 个文件均使用 LF')

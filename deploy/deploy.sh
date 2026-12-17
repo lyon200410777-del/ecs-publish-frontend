@@ -1,206 +1,256 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 cd "$(dirname -- "${BASH_SOURCE[0]}")"
+umask 077
 
-APP=ecs-publish-frontend
 LAST_GOOD=.last_good_release.json
 NEW_TAG=${1:-}
+MODE=${DEPLOY_MODE:-deploy}
 SECONDS=0
 
 die() { echo "[错误] $*" >&2; exit 1; }
-valid_tag() { [[ $1 =~ ^[A-Za-z0-9._-]+$ ]]; }
-
-load_config() {
-  [[ -f .env ]] || die '请先复制 .env.example 为 .env 并配置 ACR_IMAGE_REPO'
-  # 只读取静态配置，不执行文件内容，也不让外部 IMAGE_TAG 覆盖本次发布。
-  unset IMAGE_TAG ACR_IMAGE_REPO ACR_REPOSITORY BIND_ADDR HOST_PORT VERIFY_VERSION
-  local key value
-  while IFS='=' read -r key value || [[ -n $key ]]; do
-    case "$key" in
-      ACR_IMAGE_REPO|ACR_REPOSITORY|BIND_ADDR|HOST_PORT|VERIFY_VERSION)
-        printf -v "$key" '%s' "$value" ;;
-    esac
-  done < .env
-  [[ -n ${ACR_IMAGE_REPO:-} ]] || die '.env 缺少 ACR_IMAGE_REPO'
-  ACR_REPOSITORY=${ACR_REPOSITORY:-hejingyuecs/ecs001}
-  BIND_ADDR=${BIND_ADDR:-127.0.0.1}
-  HOST_PORT=${HOST_PORT:-8080}
-  VERIFY_VERSION=${VERIFY_VERSION:-true}
-  [[ $VERIFY_VERSION == true || $VERIFY_VERSION == false ]] || die 'VERIFY_VERSION 只能是 true 或 false'
-  local host=$BIND_ADDR
-  [[ $host != 0.0.0.0 ]] || host=127.0.0.1
-  BASE_URL="http://$host:$HOST_PORT"
-}
-
-select_compose() {
-  if docker compose version >/dev/null 2>&1; then
-    COMPOSE=(docker compose)
-  elif command -v docker-compose >/dev/null 2>&1; then
-    COMPOSE=(docker-compose)
-  else
-    die '请安装 Docker Compose v2 或支持 --env-file 的 v1'
-  fi
-}
-
-compose() { "${COMPOSE[@]}" --env-file .runtime.env "$@"; }
-
-write_runtime() {
-  # .env 由主机管理员维护。每次切换只替换临时配置，失败或回滚也不会污染下次发布。
-  local tmp
-  tmp=$(mktemp .runtime.env.XXXXXX) || return 1
-  chmod 0600 "$tmp" || return 1
-  printf '%s\n' "ACR_IMAGE_REPO=$ACR_IMAGE_REPO" "ACR_REPOSITORY=$ACR_REPOSITORY" \
-    "BIND_ADDR=$BIND_ADDR" "HOST_PORT=$HOST_PORT" "VERIFY_VERSION=$VERIFY_VERSION" \
-    "IMAGE_TAG=$1" > "$tmp" && mv -f "$tmp" .runtime.env
-}
-
-data_shell() {
-  docker run --rm -i --network none --user 10001:10001 --read-only \
-    --security-opt no-new-privileges:true --cap-drop ALL \
-    --entrypoint /bin/sh -v "$PWD/data:/data" "$ACR_IMAGE_REPO:$NEW_TAG" -c "$1"
-}
-
-prepare_data() {
-  mkdir -p ./data
-  if (( EUID == 0 )); then
-    chown 10001:10001 ./data
-    chmod u+rwx ./data
-  elif ! data_shell 'test -w /data && test -x /data' </dev/null; then
-    die '容器 UID 10001 无法写入 ./data。请执行 sudo chown 10001:10001 ./data && sudo chmod u+rwx ./data 后重试'
-  fi
-}
-
-image_digest() {
-  local digest
-  digest=$(docker inspect --type image -f '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' "$1") || return 1
-  digest=${digest##*@}
-  [[ $digest =~ ^sha256:[0-9a-f]{12,}$ ]] || return 1
-  printf '%.19s' "$digest"
-}
-
-json_field() {
-  python3 -c 'import json, sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"
-}
-
-remember_previous() {
-  local running ref id digest tmp
-  running=$(docker inspect --type container -f '{{if .State.Running}}{{.Config.Image}} {{.Image}}{{end}}' "$APP" 2>/dev/null || true)
-  read -r ref id <<< "$running"
-  PREV_TAG=''
-  if [[ $ref == "$ACR_IMAGE_REPO:"* && $ref != "$ACR_IMAGE_REPO:$NEW_TAG" ]]; then
-    PREV_TAG=${ref##*:}
-    valid_tag "$PREV_TAG" || die '当前容器的标签无效'
-    # 以运行中的镜像 ID 为准，避免同名标签已被重新拉取。
-    digest=$(image_digest "$id") || die '无法读取上一版镜像摘要'
-    tmp=$(mktemp "$LAST_GOOD.XXXXXX")
-    printf '{"tag":"%s","digest":"%s"}\n' "$PREV_TAG" "$digest" > "$tmp"
-    mv -f "$tmp" "$LAST_GOOD"
-  elif [[ -f $LAST_GOOD ]]; then
-    PREV_TAG=$(json_field tag < "$LAST_GOOD")
-    valid_tag "$PREV_TAG" || die '回滚文件中的标签无效'
-  fi
-}
-
-probe() { curl --noproxy '*' -fs --max-time 3 "$BASE_URL$1"; }
-
-healthy() {
-  local health version
-  health=$(probe /healthz) && [[ $health == ok ]] || return 1
-  probe /api/v1/readyz | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true[[:space:]]*[,}]' || return 1
-  [[ $VERIFY_VERSION == true ]] || return 0
-  version=$(probe /build-info.json | json_field version 2>/dev/null) || return 1
-  [[ $version == "$1" ]]
-}
-
-start_and_verify() {
-  local tag=$1 attempt
-  write_runtime "$tag" || return 1
-  # 显式处理 up 的非零退出码，否则 set -e 会在执行自动回滚前终止脚本。
-  if ! compose up -d --remove-orphans; then
-    echo "[错误] Compose 启动 $tag 失败" >&2
-    return 1
-  fi
-  for attempt in {1..15}; do
-    if healthy "$tag"; then
-      echo "[通过] $tag 已就绪 ($BASE_URL)"
-      return 0
-    fi
-    sleep 2
-  done
-  echo "[错误] $tag 健康检查或版本校验失败" >&2
-  return 1
-}
-
-record_release() {
-  local status=$1 note=$2 duration=$SECONDS line
-  if docker exec "$APP" /usr/local/bin/ecs-showcase record-release \
-    -version "$NEW_TAG" -status "$status" -image-digest "$DIGEST" \
-    -duration-sec "$duration" -note "$note"; then
-    return 0
-  fi
-  echo '[警告] 数据库记录失败，追加到 ./data/release-fallback.jsonl' >&2
-  line=$(printf '{"version":"%s","status":"%s","imageDigest":"%s","durationSec":%d,"note":"%s","deployedAt":"%s"}' \
-    "$NEW_TAG" "$status" "$DIGEST" "$duration" "$note" "$(date -u +%FT%TZ)")
-  # 非 root 部署用户可能有 Docker 权限，但没有宿主机数据目录的写权限。
-  printf '%s\n' "$line" >> ./data/release-fallback.jsonl ||
-    data_shell 'cat >> /data/release-fallback.jsonl' <<< "$line" ||
-    echo "[错误] 无法保存发布记录：$line" >&2
-}
-
-prune_images() {
-  local tag
-  while IFS= read -r tag; do
-    valid_tag "$tag" || continue
-    [[ $tag == "$NEW_TAG" || $tag == "$PREV_TAG" ]] && continue
-    docker image rm "$ACR_IMAGE_REPO:$tag" || echo "[警告] 未清理 $tag" >&2
-  done < <(docker images "$ACR_IMAGE_REPO" --format '{{.Tag}}')
-}
-
-auto_rollback() {
-  # 仅切换应用镜像，沿用 ./data。恢复旧快照会丢失上线后的写入和发布历史。
-  if [[ -z $PREV_TAG || $PREV_TAG == "$NEW_TAG" ]]; then
-    record_release failed 'Deployment failed, no rollback target'
-    die '没有可回滚的上一版，请检查容器日志'
-  fi
-  echo "[回滚] $NEW_TAG -> $PREV_TAG" >&2
-  if start_and_verify "$PREV_TAG"; then
-    record_release rolled_back "Automatic rollback to $PREV_TAG"
-    echo "[回滚] 已恢复 $PREV_TAG，本次发布失败" >&2
-  else
-    record_release failed "Automatic rollback to $PREV_TAG failed"
-    die "回滚也失败，请执行 docker logs $APP"
-  fi
-}
+valid_tag() { [[ $1 =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ ]]; }
+compose() { docker compose --env-file "$ENV_FILE" "$@"; }
 
 if (( $# != 1 )) || ! valid_tag "$NEW_TAG"; then
-  die '用法：bash deploy.sh <标签>，仅允许字母、数字、点、下划线和连字符'
+  die '用法：bash deploy.sh <标签>，标签最多 100 字符，首字符为字母、数字或下划线'
 fi
+[[ $MODE == deploy || $MODE == rollback ]] || die 'DEPLOY_MODE 必须是 deploy 或 rollback'
 for tool in docker curl python3 flock; do
   command -v "$tool" >/dev/null || die "缺少命令：$tool"
 done
-# 同一部署目录串行切换，防止两个发布互相覆盖运行配置和回滚基线。
-exec 9<docker-compose.yml
-flock -n 9 || die '本目录已有发布在运行'
-load_config
-select_compose
+exec 9>.runtime.env.lock
+flock -n 9 || die '本目录已有发布或恢复在运行'
+[[ -f .env ]] || die '请先复制 .env.example 为 .env 并填写配置'
+[[ -d ./data/uploads ]] || die '请先按 README 创建 ./data/uploads'
+mkdir -p ./data
+
+# 使用 Compose 的 dotenv 解析规则，保留单引号内的 BCrypt 哈希。
+unset IMAGE_TAG ACR_IMAGE_REPO ACR_REPOSITORY BIND_ADDR HOST_PORT MYSQL_DATABASE MYSQL_USER \
+  MYSQL_PASSWORD MYSQL_ROOT_PASSWORD APP_ORIGIN APP_ADMIN_USERNAME APP_ADMIN_PASSWORD_HASH APP_DEPLOY_TOKEN
+VERIFY_VERSION=$(sed -n 's/^VERIFY_VERSION=//p' .env | tail -n 1)
+VERIFY_VERSION=${VERIFY_VERSION:-true}
+[[ $VERIFY_VERSION == true || $VERIFY_VERSION == false ]] || die 'VERIFY_VERSION 只能是 true 或 false'
+DRAFT=$(mktemp .runtime.env.XXXXXX)
+STATE_DRAFT=
+trap 'rm -f -- "$DRAFT" "$STATE_DRAFT"' EXIT
+write_config() {
+  {
+    cat .env && printf '\nIMAGE_TAG=%s\n' "$1"
+  } > "$DRAFT" && chmod 0600 "$DRAFT"
+}
+
+write_config "$NEW_TAG"
+ENV_FILE=$DRAFT
+config=$(compose config --format json | python3 -c '
+import json, sys
+app = json.load(sys.stdin)["services"]["app"]
+port = app["ports"][0]
+host = port.get("host_ip", "127.0.0.1")
+if host in ("0.0.0.0", "::"):
+    host = "127.0.0.1"
+if ":" in host and not host.startswith("["):
+    host = f"[{host}]"
+token = app["environment"]["APP_DEPLOY_TOKEN"]
+if any(ch in token for ch in "\r\n"):
+    sys.exit("APP_DEPLOY_TOKEN must be a single line")
+print(app["image"].rsplit(":", 1)[0])
+published = port["published"]
+print(f"http://{host}:{published}")
+print(token)
+') || die '无法读取 Compose 配置'
+{
+  read -r ACR_IMAGE_REPO
+  read -r BASE_URL
+  IFS= read -r APP_DEPLOY_TOKEN
+} <<< "$config"
+unset config
+
+wait_for_mysql() {
+  local mysql_id attempt
+  mysql_id=$(compose ps -q mysql)
+  if [[ -z $mysql_id ]]; then
+    [[ $MODE == deploy ]] || die 'MySQL 未运行，无法回滚应用'
+    compose up -d --no-recreate mysql
+    mysql_id=$(compose ps -q mysql)
+  fi
+  for attempt in {1..60}; do
+    if [[ $(docker inspect -f '{{.State.Health.Status}}' "$mysql_id") == healthy ]]; then return 0; fi
+    sleep 2
+  done
+  compose logs --tail 50 mysql >&2
+  die 'MySQL 健康检查超时'
+}
+
+probe() { curl --noproxy '*' -fsS --max-time 3 "$BASE_URL$1"; }
+api_ok() {
+  python3 -c '
+import json, sys
+payload = json.load(sys.stdin)
+code = payload.get("code")
+ok = type(code) is int and code == 0
+if len(sys.argv) > 1:
+    ok = ok and payload["data"]["ok"] is True
+sys.exit(0 if ok else 1)
+' "$@"
+}
+
+healthy() {
+  local health version
+  health=$(probe /healthz 2>/dev/null) && [[ $health == ok ]] || return 1
+  probe /api/v1/readyz 2>/dev/null | api_ok ready 2>/dev/null || return 1
+  version=$(probe /build-info.json 2>/dev/null | python3 -c '
+import json, sys
+version = json.load(sys.stdin)["version"]
+if not isinstance(version, str) or not version:
+    sys.exit(1)
+print(version)
+' 2>/dev/null) || return 1
+  [[ $VERIFY_VERSION == false || $version == "$1" ]]
+}
+
+wait_for_app() {
+  local attempt
+  for attempt in {1..30}; do
+    if healthy "$1"; then return 0; fi
+    sleep 2
+  done
+  echo "[错误] $1 健康检查或版本校验失败" >&2
+  return 1
+}
+
+image_digest() {
+  local ref
+  ref=$(docker image inspect -f '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' "$1") || return 1
+  printf '%s\n' "${ref##*@}"
+}
+
+read_last_good() {
+  [[ -f $LAST_GOOD ]] || return 0
+  python3 -c '
+import json, sys
+state = json.load(sys.stdin)
+print(state["tag"], state.get("imageId", ""), sep="\n")
+' < "$LAST_GOOD"
+}
+
+remember_previous() {
+  local running app_id ref saved
+  PREV_TAG= PREV_ID=
+  app_id=$(compose ps -q app)
+  if [[ -n $app_id ]]; then
+    running=$(docker inspect -f '{{.Config.Image}} {{.Image}}' "$app_id")
+    read -r ref PREV_ID <<< "$running"
+    PREV_TAG=${ref##*:}
+    if [[ $ref == "$ACR_IMAGE_REPO:"* ]] && valid_tag "$PREV_TAG" && healthy "$PREV_TAG"; then return 0; fi
+  fi
+  saved=$(read_last_good)
+  {
+    read -r PREV_TAG
+    read -r PREV_ID || true
+  } <<< "$saved"
+  if valid_tag "$PREV_TAG" && [[ -z $PREV_ID ]]; then
+    PREV_ID=$(docker image inspect -f '{{.Id}}' "$ACR_IMAGE_REPO:$PREV_TAG" 2>/dev/null || true)
+  fi
+  if ! valid_tag "$PREV_TAG" || [[ ! $PREV_ID =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    PREV_TAG= PREV_ID=
+  fi
+}
+
+save_last_good() {
+  local tag=$1 id=$2 digest
+  digest=$(image_digest "$id")
+  STATE_DRAFT=$(mktemp "$LAST_GOOD.XXXXXX")
+  printf '{"tag":"%s","digest":"%s","imageId":"%s"}\n' "$tag" "$digest" "$id" > "$STATE_DRAFT"
+  mv -f -- "$STATE_DRAFT" "$LAST_GOOD"
+  STATE_DRAFT=
+}
+
+activate() {
+  local tag=$1
+  write_config "$tag" && mv -f -- "$DRAFT" .runtime.env || return 1
+  ENV_FILE=.runtime.env
+  if ! compose up -d --no-deps --pull never app; then
+    echo "[错误] Compose 启动 $tag 失败" >&2
+    return 1
+  fi
+  wait_for_app "$tag"
+}
+
+record_release() {
+  [[ -n $APP_DEPLOY_TOKEN ]] || return 0
+  local tag=$1 digest=$2 status=$3 note=$4 payload
+  payload=$(python3 -c '
+import json, sys
+tag, digest, status, note, seconds = sys.argv[1:]
+print(json.dumps(dict(version=tag, imageDigest=digest, status=status, note=note,
+                      durationSec=int(seconds))))
+' "$tag" "$digest" "$status" "$note" "$SECONDS")
+  if curl --noproxy '*' -fsS --max-time 5 -H @- -H 'Content-Type: application/json' \
+      --data-binary "$payload" "$BASE_URL/api/v1/internal/releases" \
+      <<< "X-Deploy-Token: $APP_DEPLOY_TOKEN" | api_ok 2>/dev/null; then
+    return 0
+  fi
+  echo '[警告] 发版接口写入失败，追加到 ./data/release-fallback.jsonl' >&2
+  printf '%s,"deployedAt":"%s"}\n' "${payload%?}" "$(date -u +%FT%TZ)" >> ./data/release-fallback.jsonl
+}
+
+prune_images() {
+  local previous=$1 tag
+  while IFS= read -r tag; do
+    valid_tag "$tag" || continue
+    [[ $tag == "$NEW_TAG" || $tag == "$previous" ]] && continue
+    docker image rm "$ACR_IMAGE_REPO:$tag" || echo "[警告] 未清理 $tag" >&2
+  done < <(docker image ls "$ACR_IMAGE_REPO" --format '{{.Tag}}')
+}
+
+auto_rollback() {
+  if [[ -n $PREV_ID && ( $PREV_ID != "$NEW_ID" || $PREV_TAG != "$NEW_TAG" ) ]]; then
+    if docker image tag "$PREV_ID" "$ACR_IMAGE_REPO:$PREV_TAG" && activate "$PREV_TAG"; then
+      [[ -f $LAST_GOOD ]] || save_last_good "$PREV_TAG" "$PREV_ID"
+      record_release "$NEW_TAG" "$DIGEST" rolled_back "Automatic rollback to $PREV_TAG"
+      echo "[回滚] 已恢复 $PREV_TAG，本次发布失败" >&2
+      return
+    fi
+    record_release "$NEW_TAG" "$DIGEST" failed "Automatic rollback to $PREV_TAG failed"
+  else
+    record_release "$NEW_TAG" "$DIGEST" failed 'Deployment failed, no rollback target'
+  fi
+  echo '[错误] 应用未恢复，请检查 docker compose --env-file .runtime.env logs app' >&2
+}
+
+wait_for_mysql
+remember_previous
 IMAGE="$ACR_IMAGE_REPO:$NEW_TAG"
 if [[ ${SKIP_PULL_IF_LOCAL:-false} != true ]] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   docker pull "$IMAGE"
 fi
-DIGEST=$(image_digest "$IMAGE") || die "无法读取 $IMAGE 的镜像摘要"
-prepare_data
-remember_previous
+NEW_ID=$(docker image inspect -f '{{.Id}}' "$IMAGE")
+DIGEST=$(image_digest "$IMAGE")
 
 echo "[部署] $IMAGE ($DIGEST)"
-if ! start_and_verify "$NEW_TAG"; then
+if ! activate "$NEW_TAG"; then
   auto_rollback
   exit 1
 fi
 
-NOTE='ECS deployment'
-if [[ ${DEPLOY_MODE:-deploy} == rollback ]]; then
-  NOTE='Manual rollback'
+KEEP_TAG=$PREV_TAG
+if [[ -n $PREV_ID && $PREV_TAG != "$NEW_TAG" ]]; then
+  save_last_good "$PREV_TAG" "$PREV_ID"
+elif [[ -f $LAST_GOOD ]]; then
+  saved=$(read_last_good)
+  KEEP_TAG=${saved%%$'\n'*}
+else
+  save_last_good "$NEW_TAG" "$NEW_ID"
 fi
-record_release live "$NOTE"
-prune_images
+
+if [[ $MODE == rollback ]]; then
+  if [[ -n $PREV_ID && $PREV_ID != "$NEW_ID" ]]; then
+    record_release "$PREV_TAG" "$(image_digest "$PREV_ID")" rolled_back "Manual rollback to $NEW_TAG"
+  fi
+  record_release "$NEW_TAG" "$DIGEST" live 'Manual rollback'
+else
+  record_release "$NEW_TAG" "$DIGEST" live 'ECS deployment'
+fi
+prune_images "$KEEP_TAG"
 echo "[完成] $IMAGE"

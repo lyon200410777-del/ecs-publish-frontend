@@ -28,10 +28,12 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-java@v4
         with:
-          go-version: "1.24.x"
-          cache-dependency-path: backend/go.sum
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: backend/pom.xml
 
       - name: Check release tag against VERSION
         if: startsWith(github.ref, 'refs/tags/release-v')
@@ -43,7 +45,10 @@ jobs:
           fi
 
       - name: Check deployment files and shell syntax
-        run: node scripts/check-ops.mjs
+        run: |
+          node scripts/check-ops.mjs
+          MYSQL_PASSWORD="$(openssl rand -hex 24)" MYSQL_ROOT_PASSWORD="$(openssl rand -hex 24)" \
+            docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml config --quiet
 
       - name: Typecheck, test and build frontend
         working-directory: frontend
@@ -53,89 +58,175 @@ jobs:
           npm test
           npm run build
 
-      - name: Vet and test backend and validate content
+      - name: Test backend
         working-directory: backend
-        run: |
-          go vet ./...
-          go test -v ./...
-          go run ./cmd/ecs-showcase check-content -dir ../content
+        run: sh mvnw test -B
 
       - name: Build the ACR image without build arguments
         run: docker build -f Dockerfile -t ecs-publish-frontend:ci-smoke .
 
-      - name: Smoke test the full stack under a 128 MiB limit
+      - name: Smoke test the full stack with MySQL 8.0
+        timeout-minutes: 10
         run: |
           set -Eeuo pipefail
-          DATA_DIR=$(mktemp -d "$RUNNER_TEMP/ecs-smoke.XXXXXXXX")
+          IMAGE=ecs-publish-frontend:ci-smoke
+          NETWORK="ecs-smoke-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          UPLOADS="$NETWORK-uploads"
+          DUMP=$(mktemp "$RUNNER_TEMP/ecs-smoke.XXXXXXXX")
           cleanup() {
-            if (( $? != 0 )); then docker logs ci-smoke-app || true; fi
-            docker rm -f ci-smoke-app >/dev/null 2>&1 || true
-            sudo rm -rf -- "$DATA_DIR"
+            if (( $? != 0 )); then
+              docker logs ci-smoke-app >&2 || true
+              docker logs ci-smoke-mysql >&2 || true
+            fi
+            docker rm -fv ci-smoke-app ci-smoke-mysql >/dev/null 2>&1 || true
+            docker volume rm "$UPLOADS" >/dev/null 2>&1 || true
+            docker network rm "$NETWORK" >/dev/null 2>&1 || true
+            rm -f -- "$DUMP"
           }
           trap cleanup EXIT
-          sudo chown 10001:10001 "$DATA_DIR"
-          docker run -d --name ci-smoke-app \
-            -p 127.0.0.1:18080:8080 -v "$DATA_DIR:/data" \
-            --memory=128m --memory-swap=128m --cpus=0.5 \
-            --read-only --tmpfs /tmp --security-opt=no-new-privileges:true --cap-drop=ALL \
-            ecs-publish-frontend:ci-smoke
 
+          export MYSQL_DATABASE=showcase MYSQL_USER=showcase
+          MYSQL_ROOT_PASSWORD=$(openssl rand -hex 24)
+          MYSQL_PASSWORD=$(openssl rand -hex 24)
+          export APP_ADMIN_USERNAME=smoke-admin
+          ADMIN_PASSWORD=$(openssl rand -hex 24)
+          APP_DEPLOY_TOKEN=$(openssl rand -hex 24)
           export BASE_URL=http://127.0.0.1:18080
           EXPECTED_VERSION=$(tr -d '[:space:]' < VERSION)
-          export EXPECTED_VERSION
-          for attempt in {1..30}; do
-            if curl -fs --max-time 2 "$BASE_URL/healthz" | grep -qx ok; then break; fi
-            sleep 1
-          done
-          curl -fsS --max-time 3 "$BASE_URL/healthz" | grep -qx ok
+          export MYSQL_ROOT_PASSWORD MYSQL_PASSWORD ADMIN_PASSWORD APP_DEPLOY_TOKEN EXPECTED_VERSION
 
-          docker exec ci-smoke-app /usr/local/bin/ecs-showcase record-release \
-            -version "${EXPECTED_VERSION}" -status live -image-digest "sha256:cismoke" \
-            -duration-sec 1 -note "CI smoke test"
+          docker network create "$NETWORK"
+          docker volume create "$UPLOADS"
+          docker run -d --name ci-smoke-mysql --network "$NETWORK" --network-alias mysql \
+            --memory=512m \
+            -e MYSQL_DATABASE -e MYSQL_USER -e MYSQL_PASSWORD -e MYSQL_ROOT_PASSWORD \
+            --mount "type=bind,src=$PWD/deploy/mysql/my.cnf,dst=/etc/mysql/conf.d/99-custom.cnf,readonly" \
+            --health-cmd='mysqladmin ping --protocol=tcp -h 127.0.0.1 --silent' \
+            --health-interval=2s --health-timeout=3s --health-retries=60 mysql:8.0
+          for attempt in {1..90}; do
+            if [[ $(docker inspect -f '{{.State.Health.Status}}' ci-smoke-mysql) == healthy ]]; then break; fi
+            sleep 2
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' ci-smoke-mysql)" = healthy
+
+          APP_ADMIN_PASSWORD_HASH=$(printf '%s\n' "$ADMIN_PASSWORD" | docker run --rm -i "$IMAGE" --hash-password)
+          [[ $APP_ADMIN_PASSWORD_HASH =~ ^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]]
+          export APP_ADMIN_PASSWORD_HASH
+          docker run -d --name ci-smoke-app --network "$NETWORK" \
+            -p 127.0.0.1:18080:8080 -v "$UPLOADS:/data/uploads" \
+            --memory=576m --read-only --tmpfs /tmp --cap-drop=ALL --security-opt=no-new-privileges:true \
+            -e 'APP_DB_URL=jdbc:mysql://mysql:3306/showcase?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true' \
+            -e "APP_DB_USERNAME=$MYSQL_USER" -e "APP_DB_PASSWORD=$MYSQL_PASSWORD" \
+            -e "APP_ORIGIN=$BASE_URL" -e APP_ADMIN_USERNAME -e APP_ADMIN_PASSWORD_HASH -e APP_DEPLOY_TOKEN \
+            "$IMAGE"
+          for attempt in {1..60}; do
+            if curl -fs --max-time 2 "$BASE_URL/healthz" | grep -qx ok; then break; fi
+            sleep 2
+          done
 
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict'
-          const { BASE_URL, EXPECTED_VERSION } = process.env
-          async function get(path) {
-            const res = await fetch(BASE_URL + path, { redirect: 'error', signal: AbortSignal.timeout(5000) })
-            assert.equal(res.status, 200, path)
-            console.log(path, res.status)
+
+          const { BASE_URL, EXPECTED_VERSION, APP_ADMIN_USERNAME, ADMIN_PASSWORD, APP_DEPLOY_TOKEN } = process.env
+
+          async function request(path, options = {}, expectedStatus = 200) {
+            const res = await fetch(BASE_URL + path, {
+              redirect: 'error', signal: AbortSignal.timeout(5000), ...options,
+            })
+            assert.equal(res.status, expectedStatus, path)
+            console.log(options.method ?? 'GET', path, res.status)
             return res
           }
-          const json = async path => (await get(path)).json()
-          const build = await json('/build-info.json')
-          assert.equal(build.version, EXPECTED_VERSION)
-          assert.equal(build.repository, 'hejingyuecs/ecs001')
-          const ready = await json('/api/v1/readyz')
-          assert.equal(ready.ok, true)
-          assert.equal(ready.journalMode, 'wal')
-          assert.equal(ready.memLimitMb, 128)
-          const overview = await json('/api/v1/overview')
-          assert.equal(overview.build.version, EXPECTED_VERSION)
-          for (const path of ['/api/v1/posts', '/api/v1/scripts', '/api/v1/repos']) {
-            assert.ok(Array.isArray(await json(path)), path)
+
+          async function data(res) {
+            const body = await res.json()
+            assert.equal(body.code, 0, res.url)
+            return body.data
           }
-          const [release] = await json('/api/v1/releases')
-          assert.equal(release.version, EXPECTED_VERSION)
-          assert.equal(release.status, 'live')
-          assert.equal(release.imageDigest, 'sha256:cismoke')
-          assert.equal(release.durationSec, 1)
-          assert.equal(release.note, 'CI smoke test')
-          const page = await get('/')
+
+          const json = (method, body, headers = {}) => ({
+            method, headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
+          })
+
+          assert.equal(await (await request('/healthz')).text(), 'ok\n')
+          const build = await (await request('/build-info.json')).json()
+          assert.equal(build.version, EXPECTED_VERSION)
+          assert.match(build.runtime, /^Java 21\b/)
+          assert.equal((await data(await request('/api/v1/readyz'))).ok, true)
+          const overview = await data(await request('/api/v1/overview'))
+          assert.equal(overview.build.version, EXPECTED_VERSION)
+          assert.equal(overview.runtime.ok, true)
+          for (const key of ['posts', 'scripts', 'repos', 'releases']) assert.ok(Array.isArray(overview[key]), key)
+          const script = await data(await request('/api/v1/scripts/ops-ecs-check'))
+          assert.equal(script.slug, 'ops-ecs-check')
+          assert.match(script.content, /^#!/)
+          const page = await request('/')
           assert.match(page.headers.get('content-type'), /^text\/html/i)
           assert.equal(page.headers.get('x-content-type-options'), 'nosniff')
           assert.ok(page.headers.get('content-security-policy'))
           assert.match(await page.text(), /<div id="app">/)
+
+          const login = await request('/api/v1/admin/login', json('POST', {
+            username: APP_ADMIN_USERNAME, password: ADMIN_PASSWORD,
+          }, { Origin: BASE_URL }))
+          assert.equal((await data(login)).username, APP_ADMIN_USERNAME)
+          const cookie = login.headers.get('set-cookie')?.split(';', 1)[0]
+          assert.ok(cookie?.startsWith('admin_session='))
+          const admin = { Origin: BASE_URL, Cookie: cookie }
+          const post = {
+            slug: 'ci-smoke-post', title: 'CI smoke post', contentMd: '# CI smoke post',
+            status: 'DRAFT', displayWeight: 42,
+          }
+          const draft = await data(await request('/api/v1/admin/posts', json('POST', post, admin)))
+          assert.equal(draft.status, 'DRAFT')
+          const postPath = '/api/v1/posts/' + post.slug
+          await request(postPath, {}, 404)
+          const published = await data(await request('/api/v1/admin/posts/' + draft.id,
+            json('PUT', { ...post, status: 'PUBLISHED' }, admin)))
+          assert.equal(published.status, 'PUBLISHED')
+          assert.ok(published.publishedAt)
+
+          const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64')
+          const form = new FormData()
+          form.append('file', new Blob([png], { type: 'image/png' }), 'pixel.png')
+          const upload = await data(await request('/api/v1/admin/uploads', { method: 'POST', headers: admin, body: form }))
+          assert.match(upload.url, /^\/uploads\/[0-9a-f-]+\.png$/)
+          const image = await request(upload.url)
+          assert.equal(image.headers.get('content-type'), 'image/png')
+          assert.deepEqual(Buffer.from(await image.arrayBuffer()), png)
+
+          const first = await data(await request(postPath))
+          const second = await data(await request(postPath))
+          assert.equal(first.contentMd, post.contentMd)
+          assert.equal(first.viewCount, published.viewCount + 1)
+          assert.equal(second.viewCount, first.viewCount + 1)
+          const logs = await data(await request('/api/v1/admin/audit-logs', { headers: admin }))
+          for (const action of ['post.create', 'post.update', 'upload.create']) {
+            assert.ok(logs.some(entry => entry.action === action), action)
+          }
+
+          const release = {
+            version: EXPECTED_VERSION, imageDigest: 'sha256:cismoke', status: 'live', durationSec: 1, note: 'CI smoke test',
+          }
+          await data(await request('/api/v1/internal/releases', json('POST', release, { 'X-Deploy-Token': APP_DEPLOY_TOKEN })))
+          const [recorded] = await data(await request('/api/v1/releases'))
+          for (const [key, value] of Object.entries(release)) assert.equal(recorded[key], value, key)
           NODE
 
-          docker exec ci-smoke-app /usr/local/bin/ecs-showcase backup -out /data/backups/smoke.db
-          sudo test -s "$DATA_DIR/backups/smoke.db"
+          docker exec ci-smoke-mysql sh -c '
+            export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
+            exec mysqldump -u root --single-transaction --routines --triggers \
+              --no-tablespaces --set-gtid-purged=OFF "$MYSQL_DATABASE"
+          ' > "$DUMP"
+          test -s "$DUMP"
+          grep -Fq 'ci-smoke-post' "$DUMP"
 
-          SIZE=$(docker images ecs-publish-frontend:ci-smoke --format '{{.Size}}')
-          MEMORY=$(docker stats --no-stream --format '{{.MemUsage}}' ci-smoke-app)
           {
-            echo "## Full-stack smoke test · $EXPECTED_VERSION"
-            echo "- Image size: $SIZE"
-            echo "- Memory usage: $MEMORY"
-            echo "- SQLite WAL, release history and online backup passed"
+            echo "## Full-stack MySQL smoke test · $EXPECTED_VERSION"
+            echo "- App image size: $(docker image ls "$IMAGE" --format '{{.Size}}')"
+            echo "- MySQL dump: $(wc -c < "$DUMP") bytes"
+            echo
+            echo '~~~text'
+            docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}' ci-smoke-app ci-smoke-mysql
+            echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"

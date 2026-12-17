@@ -1,0 +1,33 @@
+spring:
+  datasource:
+    url: ${APP_DB_URL:jdbc:mysql://localhost:3306/showcase?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
+    username: ${APP_DB_USERNAME:showcase}
+    password: ${APP_DB_PASSWORD:}
+    # 沿用默认连接池，后续仅通过 spring.datasource.hikari.* 调整。
+  cache:
+    type: none
+  web:
+    resources:
+      add-mappings: false
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+mybatis:
+  mapper-locations: classpath:/mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+    arg-name-based-constructor-auto-mapping: true
+    # 禁止参数级 SQL 日志记录密码哈希和待审查正文。
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
+
+app:
+  admin-username: ${APP_ADMIN_USERNAME:}
+  admin-password-hash: ${APP_ADMIN_PASSWORD_HASH:}
+  deploy-token: ${APP_DEPLOY_TOKEN:}
+  origin: ${APP_ORIGIN:}
+  upload-dir: ${APP_UPLOAD_DIR:./uploads}
+  repository: ${ACR_REPOSITORY:hejingyuecs/ecs001}
+  commit: ${APP_COMMIT:unknown}
+  build-time: ${APP_BUILD_TIME:}
+  version: ${APP_VERSION:}

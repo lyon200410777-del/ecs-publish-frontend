@@ -1,22 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { githubUrl, modules, type ModuleId } from '../navigation'
+import { follow, githubUrl, modules, type ModuleId } from '../navigation'
+import ThemeToggle from './ThemeToggle.vue'
 import UiIcon from './UiIcon.vue'
 
 defineProps<{ active: ModuleId; healthMs?: number; offline: boolean; busy: boolean }>()
 defineEmits<{ probe: [] }>()
-const light = ref(document.documentElement.dataset.theme === 'light')
-
-function toggleTheme() {
-  light.value = !light.value
-  const theme = light.value ? 'light' : 'dark'
-  document.documentElement.dataset.theme = theme
-  try {
-    localStorage.setItem('theme', theme)
-  } catch {
-    // 隐私模式下保留当前页面的选择即可。
-  }
-}
 
 function home() {
   location.hash = 'posts'
@@ -26,7 +14,7 @@ function home() {
 
 <template>
   <header class="topbar sticky top-0 z-20">
-    <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between px-4 sm:px-6 md:grid md:grid-cols-[1fr_auto_1fr]">
+    <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between px-4 sm:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr]">
       <div class="flex h-14 items-center">
         <button class="flex items-center gap-2.5 text-[17px] font-bold tracking-tight" @click="home">
           <span class="monogram grid size-8 place-items-center rounded-[10px] text-sm font-extrabold">LY</span>
@@ -48,12 +36,11 @@ function home() {
           <span v-else-if="healthMs !== undefined">ECS · {{ Math.round(healthMs) }}ms</span>
           <span v-else>ECS · …</span>
         </button>
-        <button class="icon-button" :aria-label="light ? '切换深色模式' : '切换浅色模式'" @click="toggleTheme">
-          <UiIcon :name="light ? 'moon' : 'sun'" class="size-[18px]" />
-        </button>
-        <a class="icon-button" :href="githubUrl" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
+        <ThemeToggle />
+        <a class="icon-button max-sm:hidden" :href="githubUrl" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
           <UiIcon name="github" class="size-5" />
         </a>
+        <a href="/admin" class="whitespace-nowrap px-1 py-2 text-xs text-muted hover:text-link" @click="follow">管理</a>
       </div>
     </div>
   </header>

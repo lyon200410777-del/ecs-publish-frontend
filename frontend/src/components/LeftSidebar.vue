@@ -13,7 +13,7 @@ const props = defineProps<{
 }>()
 defineEmits<{ probe: [] }>()
 
-const stack = ['Docker', 'Bash', 'Nginx', 'Go', 'SQLite', 'Vue 3']
+const stack = ['Docker', 'Bash', 'Nginx', 'Spring Boot', 'MySQL 8', 'Vue 3']
 // 概览接口没有提交统计。这组色阶仅用于示意，不对应具体提交次数。
 const activity = [
   0, 2, 0, 3, 1, 0, 2, 1, 3, 0, 2, 4,
@@ -87,8 +87,8 @@ const lastPoint = computed(() => points.value.at(-1))
     </div>
     <div class="flex flex-wrap justify-between gap-x-2 gap-y-1 font-mono text-[11px] text-muted">
       <span>/healthz <b>{{ healthMs === undefined ? '—' : Math.round(healthMs) + 'ms' }}</b></span>
-      <span>/readyz <b>{{ runtime ? runtime.latencyMs.toFixed(2) + 'ms' : '—' }}</b></span>
-      <b v-if="runtime">{{ runtime.memUsedMb.toFixed(1) }}/{{ runtime.memLimitMb }}m</b>
+      <span>MySQL <b>{{ runtime ? runtime.latencyMs.toFixed(2) + 'ms' : '—' }}</b></span>
+      <span v-if="runtime">JVM 堆 <b>{{ runtime.memUsedMb.toFixed(1) }}/{{ runtime.memLimitMb }} MB</b></span>
       <span v-else-if="offline" class="text-error">探测失败</span>
     </div>
   </section>

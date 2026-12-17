@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import type { Post } from '../api'
+import { computed } from 'vue'
 
-defineProps<{ coverKey: Post['coverKey'] }>()
+const props = defineProps<{ coverKey: string }>()
+const coverKey = computed(() => ['pam', 'check', 'sqlite'].includes(props.coverKey) ? props.coverKey : 'cicd')
 </script>
 
 <template>
