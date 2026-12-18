@@ -74,7 +74,7 @@ class BackendTests extends ApiTest {
         assertThat(runtime.path("memLimitMb").asLong()).isPositive();
         assertThat(runtime.path("uptimeSec").asLong(-1)).isNotNegative();
         var overview = ok(get(API + "/overview"));
-        assertThat(overview.path("posts")).hasSize(4);
+        assertThat(overview.path("posts")).hasSize(3);
         assertThat(overview.path("scripts")).hasSize(2);
         assertThat(overview.path("repos")).hasSize(3);
         assertThat(overview.path("releases").get(0).path("status").asText()).isEqualTo("live");
@@ -90,29 +90,29 @@ class BackendTests extends ApiTest {
     void seedConvertsMarkdownAndPreservesEditsPerTable(@Autowired ContentSeedRunner runner,
                                                        @Autowired SiteMapper site) throws Exception {
         var post = ok(get(API + "/posts/ecs-2c2g-cicd-architecture"));
-        assertThat(post.get("contentMd").asText()).startsWith("写文章本来直接在后台就能发")
+        assertThat(post.get("contentMd").asText()).startsWith("平时写文章在后台就能改")
                 .contains("release-v<版本号>", "GitHub Actions", "MySQL 8.0", "/build-info.json",
-                        "/api/v1/readyz", "绝不自动回退数据库")
+                        "/api/v1/readyz", "只换程序，不动数据库")
                 .doesNotContain("SQLite WAL", "release-v2.0.", "从 2.0.2 开始").doesNotEndWith("\n");
-        assertThat(post.get("excerpt").asText()).contains("GitHub", "ACR").doesNotContain("SQLite");
+        assertThat(post.get("excerpt").asText()).contains("GitHub Actions", "ACR").doesNotContain("SQLite");
         var storage = ok(get(API + "/posts/mysql-backup-and-uploads"));
-        assertThat(storage.path("title").asText()).contains("配图", "几份").doesNotContain("SQLite");
+        assertThat(storage.path("title").asText()).contains("数据分布", "备份").doesNotContain("SQLite");
         assertThat(storage.path("contentMd").asText()).contains("mysqldump", "上传目录", "MySQL 8.0");
         api(get(API + "/posts/go-sqlite-wal-2c2g"), 404);
-        assertThat(ok(get(API + "/posts/ssh-pam-async-notify")).path("contentMd").asText())
-                .contains("--no-block", "RuntimeMaxSec=45s", "msmtp").doesNotContain("恒返回");
+        api(get(API + "/posts/ssh-pam-async-notify"), 404);
         assertThat(ok(get(API + "/posts/ubuntu-minimal-ecs-check")).path("contentMd").asText())
-                .contains("openssl", "certbot.timer", "--no-mail", "inode").doesNotContain("所有外部采集命令");
+                .contains("01_host_resource.sh", "common.sh", "vmstat 1 2", "curl -4", "alert.log")
+                .doesNotContain("msmtp", "--no-mail");
         assertThat(post.get("publishedAt").asText()).isEqualTo("2026-12-16T00:00:00Z");
         db.update("UPDATE posts SET content_md = 'edited'");
-        db.update("DELETE FROM posts WHERE slug = 'ssh-pam-async-notify'");
+        db.update("DELETE FROM posts WHERE slug = 'ubuntu-minimal-ecs-check'");
         db.update("UPDATE repos SET description = 'edited'");
         db.update("UPDATE admin_users SET username = 'renamed'");
         db.update("DELETE FROM scripts");
         runner.run(null);
         runner.run(null);
         var stats = site.stats();
-        assertThat(stats.posts()).isEqualTo(3);
+        assertThat(stats.posts()).isEqualTo(2);
         assertThat(stats.scripts()).isEqualTo(2);
         assertThat(stats.releases()).isOne();
         assertThat(db.queryForObject("SELECT username FROM admin_users", String.class)).isEqualTo("renamed");

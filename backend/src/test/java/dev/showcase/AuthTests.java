@@ -171,7 +171,7 @@ class AuthTests extends ApiTest {
     @Test
     void dashboardContainsCountsAndRecentAuditedActivity() throws Exception {
         var dashboard = ok(get(ADMIN + "/dashboard").cookie(login()));
-        assertThat(dashboard.at("/stats/publishedPosts").asInt()).isEqualTo(4);
+        assertThat(dashboard.at("/stats/publishedPosts").asInt()).isEqualTo(3);
         assertThat(dashboard.at("/runtime/ok").asBoolean()).isTrue();
         assertThat(dashboard.at("/auditLogs/0/action").asText()).isEqualTo("login");
         assertThat(dashboard.toString()).doesNotContain("password", "tokenHash");

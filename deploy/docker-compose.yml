@@ -1,6 +1,6 @@
 services:
   app:
-    image: ${ACR_IMAGE_REPO}:${IMAGE_TAG:-2.0.4}
+    image: ${ACR_IMAGE_REPO}:${IMAGE_TAG:-2.0.5}
     restart: unless-stopped
     network_mode: bridge
     extra_hosts: ["host.docker.internal:host-gateway"]

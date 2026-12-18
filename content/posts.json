@@ -5,178 +5,123 @@
     "cover_key": "cicd",
     "pill_class": "pill-c1",
     "published_at": "2026-12-16",
-    "read_time": "3 min",
-    "title": "在 2C2G ECS 上搭一套零 scp 的 CI/CD",
-    "excerpt": "2C2G 小服务器禁不起跑 Node 和 Maven，跨境 SSH 传包也动不动卡死。我把构建留在 GitHub 和 ACR，ECS 只负责走内网拉镜像、做三项核对，不对就自动退回上一版。",
+    "read_time": "2 min",
+    "title": "用 2C2G 小服务器搭一套自动部署",
+    "excerpt": "这台 ECS 只有 2 核 2G，改完代码不想每次都在本机打包再传文件，就接了 GitHub Actions、ACR 和云效，记一下大概流程和遇到的两个坑。",
     "include_topology": true,
     "script_slug": "",
     "sections": [
       {
-        "paragraph": "写文章本来直接在后台就能发，但只要动到页面样式或后端代码，最烦的往往不是写功能，而是每次都要手动打包、`scp`、连上去重启，还得提心吊胆怕把线上搞挂。这台机器只有 **2 核 2 GB**，我的目标很明确：**不让构建工具上生产机，发版全程零手工 `scp`。**"
+        "paragraph": "平时写文章在后台就能改，但动到页面或后端代码后，以前要本地打包、上传、连上去重启，稍微改两行也挺麻烦。这台服务器只有 2 核 2G，我把编译放到云端，ECS 上只负责拉镜像和重启容器。"
       },
       {
-        "heading": "一个标签驱动整条链路",
-        "paragraph": "整个仓库只维护一份版本号真源（根目录的 `VERSION`）。发版时只需要打一个 `release-v<版本号>` 标签并推到 GitHub：\n\n```bash\ngit tag -a release-v<版本号> -m \"Release v<版本号>\"\ngit push origin main release-v<版本号>\n```\n\n推上去之后，两条线会**并行**跑起来：",
+        "heading": "推送标签触发构建",
+        "paragraph": "仓库根目录放了一个 `VERSION` 文件记版本号。改完代码后，打一个 `release-v<版本号>` 标签推到 GitHub：\n\n```bash\ngit tag -a release-v<版本号> -m \"Release v<版本号>\"\ngit push origin main release-v<版本号>\n```\n\n推上去之后两边各自开始跑：",
         "bullets": [
-          "**GitHub Actions（海外 CI）**：核对标签与版本号，跑类型检查、前后端测试，再拉起临时 MySQL 把核心链路冒烟一遍。",
-          "**阿里云 ACR（海外构建机）**：去掉 `release-v` 前缀作为镜像标签，直接完成镜像构建。"
+          "`GitHub Actions`：核对标签和 `VERSION` 是否一致，跑前后端测试和构建，再用临时 MySQL 8.0 起一遍容器做冒烟。",
+          "`阿里云 ACR`：去掉 `release-v` 前缀当镜像标签，直接构建 Docker 镜像。"
         ]
       },
       {
-        "paragraph": "> GitHub Actions 和 ACR 是两条独立的触发线，ACR 先把镜像打出来，不代表测试就过了。看状态时习惯两盏灯都绿再放心。\n\n镜像推入 ACR 后，由国内的云效流水线接手——**跨境的部分到 ACR 就结束了**。ECS 直接走国内 VPC 内网拉镜像，几秒到十几秒就能落地。"
+        "paragraph": "> ACR 和 GitHub Actions 是分开触发的，镜像先打出来说明不了测试通过，发版时两边都要看一眼。\n\n镜像推完后，云效流水线通知 ECS 去拉取。ECS 走阿里云 VPC 内网下载，一般十来秒就能拉完。"
       },
       {
-        "heading": "单镜像，少折腾",
-        "paragraph": "我没把前后端拆成一堆容器，而是直接把 Vue 3 静态产物打进 Spring Boot，做成一个镜像，最终运行环境里只留 Java 运行时。\n\n宿主机上的分工因此很干净：",
+        "heading": "前后端打在一个镜像里",
+        "paragraph": "机器内存不大，我就把 Vue 3 打包后的静态文件直接放进 Spring Boot，做成一个容器镜像。Nginx 和 MySQL 8.0 留在宿主机上，升级博客程序时数据库不用跟着重启。容器用普通用户跑，加了 576 MB 内存上限和只读文件系统。\n\n后来我把不含密码的几个部署脚本也打进了镜像。每次部署前从新镜像取出来覆盖旧脚本，服务器上的 `.env` 和上传目录原样留着，改 Compose 或 `deploy.sh` 也不用再手动传文件。"
+      },
+      {
+        "heading": "启动后查三项",
+        "paragraph": "首页能打开有时说明不了服务正常，因为静态文件就在镜像里，数据库连不上也能返回 `200`。`deploy.sh` 启动新容器后会轮询最多 30 次（每次间隔 2 秒），依次查三个地址：\n\n```bash\ncurl -fsS http://127.0.0.1:$APP_PORT/healthz\ncurl -fsS http://127.0.0.1:$APP_PORT/api/v1/readyz\ncurl -fsS http://127.0.0.1:$APP_PORT/build-info.json\n```\n\n分别对应进程存活、数据库连通和版本号是否对得上。超时没过就自动切回上一版镜像，只换程序，不动数据库，所以改表结构时只加不删，等旧版本不再回滚再清理。"
+      },
+      {
+        "heading": "遇到的两个坑",
         "bullets": [
-          "**宿主机 Nginx**：管 HTTPS 证书、反向代理和限流。",
-          "**宿主机 MySQL 8.0**：独立运行，应用通过 Docker 网桥连接，彼此生命周期解耦。",
-          "**应用容器**：只读根文件系统、非 root 运行、做好内存限额，挂了重启只影响它自己。"
+          "登录 ACR 个人版报 `403`：一开始填了旧教程里的通用内网域名，换成控制台里分配的专属内网地址后才通。",
+          "云效传过来的 `push_data` 不是标准 JSON：看着像 JSON，拿 Python 解析会报错。后来改成优先读现成的标签变量，再用 `sed` 截版本号。"
         ]
-      },
-      {
-        "heading": "顺手砍掉 `scp`",
-        "paragraph": "早期最别扭的一点是：代码全自动化了，可一旦改了 Compose 配置或发布脚本，还是得手敲 `scp` 传上去。后来我把不含密钥的几个部署文件也顺手打进了镜像里。\n\n每次部署前，先从新镜像把这些文件原子替换到宿主机部署目录，而 `.env`、上传目录和回滚记录原封不动。**从此除了宿主机的 Nginx 和 MySQL，容器侧的所有改动都能跟着版本一起走完 CI/CD。**"
-      },
-      {
-        "heading": "切换后只认三件事",
-        "paragraph": "新容器起来后，首页能打开远远不够——静态资源在应用包里，就算 MySQL 挂了也能返回 `200`。发布脚本会轮询检查三项，全过才算切换完成：\n\n```bash\ncurl -fsS http://127.0.0.1:$APP_PORT/healthz          # 1. 进程活着\ncurl -fsS http://127.0.0.1:$APP_PORT/api/v1/readyz    # 2. 能连上数据库\ncurl -fsS http://127.0.0.1:$APP_PORT/build-info.json  # 3. 应答的是目标版本，不是旧容器\n```\n\n超时没过就立刻切回上一版镜像并再验一遍；即便成功救回，整次发布依然标为失败，免得误以为新版本已经上线。回滚只换镜像、**绝不自动回退数据库**，所以平时的表结构迁移只做向前兼容，真要删列一定等旧版本彻底退出回滚范围。"
-      },
-      {
-        "heading": "踩过的两个真坑",
-        "bullets": [
-          "**ACR 个人版不再认旧的通用 VPC 域名**：拉镜像时直接吃了个 `403 Forbidden Host`，换成控制台分配的专属内网域名才通。",
-          "**云效 Webhook 传来的 `push_data` 不是标准 JSON**：它是 Java `Map.toString()` 格式，直接丢给 `json.loads` 当场报错。最后改成优先读现成的镜像标签变量，再用 `sed` 兜底提取，反而更轻更稳。"
-        ]
-      }
-    ]
-  },
-  {
-    "slug": "ssh-pam-async-notify",
-    "display_weight": 78,
-    "cover_key": "pam",
-    "pill_class": "pill-c2",
-    "published_at": "2026-12-14",
-    "read_time": "3 min",
-    "title": "用 22 行 Bash 做 SSH 异步登录告警，绝不把自己锁在门外",
-    "excerpt": "给 SSH 加登录邮件告警，最怕的不是漏发一封信，而是邮件服务器一抖动把自己卡死在登录界面。用几段轻量 Bash 配上 systemd-run，把“触发”和“发信”彻底拆开，不装 Python，也不用消息队列。",
-    "include_topology": false,
-    "script_slug": "",
-    "sections": [
-      {
-        "paragraph": "给公网服务器配 SSH 登录通知，网上一搜往往教你装一整个 Python 环境甚至消息队列，或者直接在 PAM 钩子里同步发信。前者太重，后者更危险——**一旦 SMTP 网络超时，你连自己的机器都登不进去。**\n\n我只用了系统自带的 PAM、`systemd-run` 和轻量的 `msmtp`，把整件事拆成三个小脚本：钩子只负责派发，通知脚本负责拼正文，通用发信脚本负责编码和投递（完整代码见下方脚本库）。"
-      },
-      {
-        "heading": "核心思路：快进快出，永远 `exit 0`",
-        "paragraph": "PAM 钩子只盯 `sshd` 的会话开启事件——爆破失败、退出会话、本地 `sudo` 统统直接跳过，避免被扫描刷爆收件箱。派发任务的核心就一句 `systemd-run`：\n\n```bash\nsystemd-run --system --no-block --collect \\\n    --unit=\"$unit\" --property=RuntimeMaxSec=45s --expand-environment=no \\\n    /path/to/ops-ssh-notify \"$PAM_USER\" \"${PAM_RHOST:-unknown}\" \"$event_time\"\n```\n\n关键在三个点：",
-        "bullets": [
-          "**`--no-block`**：把任务塞进 systemd 立刻返回，登录流程完全不等发信结束。",
-          "**`--collect`**：临时服务跑完自动回收，不在系统里堆满僵尸 unit。",
-          "**始终 `exit 0`**：哪怕派发失败，也只往 `syslog` 记一条记录，**绝不因为告警失败阻断 SSH 登录**。"
-        ]
-      },
-      {
-        "heading": "超时分层，顺手解决中文乱码",
-        "paragraph": "派发、临时服务和 SMTP 投递各自设了独立超时——最坏情况下，登录只会被钩子多等几秒；发信进程就算卡死，systemd 也会按时收尸。\n\n发信脚本里还有一个实用细节：它会先把标准输入全部读完，**再**启动带超时的 `msmtp`。这样巡检脚本复用它时，超时只算 SMTP 投递本身，不会被前面采集数据的时间拖垮。另外，长中文 `Subject` 不能直接截断，否则容易把一个 UTF-8 汉字劈成两半；按字符分段做 Base64 编码就能彻底避开乱码。"
-      },
-      {
-        "heading": "挂在登录路径上的三道防线",
-        "paragraph": "PAM 钩子以 `root` 身份运行，不能顺手信任外部环境：",
-        "bullets": [
-          "解释器加上 **`-p`**（`#!/bin/bash -p`），禁用登录环境里的 `BASH_ENV` 和导出函数。",
-          "用 **`env -i`** 清空继承环境，配合 `--expand-environment=no` 防止 systemd 二次展开参数里的 `$`。",
-          "拼正文前用 `tr` 剥掉控制字符，避免换行符混进用户名或来源地址。"
-        ]
-      },
-      {
-        "heading": "没收到邮件怎么查",
-        "paragraph": "链路拆开后，顺着两句 `journalctl` 就能分清锅在服务器还是邮箱：\n\n```bash\njournalctl -t ops-ssh-session-hook -n 10   # 1. 钩子有没有触发或派发失败\njournalctl -u 'ops-ssh-notify-*' -n 20     # 2. 临时服务有没有正常退出\n```\n\n只要钩子有记录、临时服务退出码为 `0`，服务器这边就已经交差了，直接去垃圾箱或 SMTP 服务商后台看投递状态就行。"
       }
     ]
   },
   {
     "slug": "ubuntu-minimal-ecs-check",
-    "display_weight": 56,
+    "display_weight": 72,
     "cover_key": "check",
-    "pill_class": "pill-c3",
+    "pill_class": "pill-c2",
     "published_at": "2026-12-12",
-    "read_time": "3 min",
-    "title": "不装监控全家桶：一个极简脚本搞定 Ubuntu 日常巡检",
-    "excerpt": "在一台 2C2G 小机器上跑 Prometheus 加 Grafana，监控吃掉的内存比博客本身还多。用系统自带命令写一份几十行的 Bash，每天发到邮箱：机器、入口、证书和重启提醒一次看全。",
+    "read_time": "2 min",
+    "title": "用两个 Bash 脚本做 ECS 巡检和飞书告警",
+    "excerpt": "2 核 2G 的小机器装 Prometheus 和 Grafana 太占内存，干脆写了两个 Bash 脚本放到 /opt/ecs-monitor，定时查机器资源，超阈值再发飞书提醒。",
     "include_topology": false,
     "script_slug": "01_host_resource",
     "sections": [
       {
-        "paragraph": "很多人刚买回一台 2C2G 服务器，第一件事就是部署 Prometheus + Grafana。面板确实好看，但光监控套件就能吃掉好几百兆内存，比博客本身还重。\n\n对于一台单机小站，每天真正值得关心的就 6 件事：**机器累不累、盘快满了吗、Nginx 活着吗、公网能打开吗、证书快过期了吗、系统要不要重启。** 一份几十行的原生 Bash 就够了，不常驻、零依赖，跑完即退（完整脚本见下方，支持 `--no-mail` 先在终端预览）。"
+        "paragraph": "一开始想过给这台 2 核 2G 的 ECS 装 Prometheus 加 Grafana，看了一下内存占用比博客还高，就改用原生 Bash 写了两个小脚本，平时靠定时任务跑，跑完就退出。"
       },
       {
-        "heading": "先给每条命令套上超时",
-        "paragraph": "写巡检脚本最容易忘的一点是：如果某天磁盘 I/O 卡死或者网络抽风，一条 `df` 或 `curl` 就能把整个任务挂上一整夜。脚本开头直接包了一层超时封装：\n\n```bash\nrun() { timeout --kill-after=2s 10s \"$@\"; }\n```\n\n所有外部采集都走 `run`，就算某一项超时，也只会打印失败提示，**不影响后面的检查项继续输出**。"
-      },
-      {
-        "heading": "硬件指标里的两个小门道",
+        "heading": "目录和分工",
+        "paragraph": "脚本放在宿主机的 `/opt/ecs-monitor` 下，拆成三块：",
         "bullets": [
-          "**硬盘同时看 `df -h /` 和 `df -i /`**：明明还剩十几个 G，上传图片却报错？多半是大量小文件把 `inode` 吃光了。",
-          "**CPU 用 `vmstat 1 2` 跳过第一行**：`vmstat` 的第一行是**开机以来的平均值**，看不出此刻卡不卡；取第二次采样才能看到当下这一秒的用户态、系统态、I/O 等待和宿主机抢占。内存则顺手用 `free -h` 盯一眼 `swap`。"
+          "`checks/01_host_resource.sh`：采集 5 分钟负载、内存和 Swap、根目录磁盘、磁盘 IO 等待、网络 `ping` 和 `TIME_WAIT` 连接数。",
+          "`lib/common.sh`：公共函数，管日志写入、飞书推送、冷却锁和恢复通知。",
+          "`config/env.conf`：放阈值、冷却时间、锁和日志目录以及飞书 Webhook 地址，不提交进仓库。"
         ]
       },
       {
-        "heading": "公网访问和源站证书分开查",
-        "paragraph": "填好域名后，脚本会分别做两件事：用 `curl` 走公网路径强制 HTTPS 验证网页可达，再用 `openssl` 直连本机读取证书到期日：\n\n```bash\nopenssl s_client -connect 127.0.0.1:443 -servername your-domain.com </dev/null 2>/dev/null \\\n    | openssl x509 -noout -enddate\n```\n\n为什么要多此一举直连本机？因为一旦在域名前套了 CDN 或代理，走公网看到的只是边缘节点的证书，**源站证书悄悄过期了你都不知道**。临近到期（提前三周左右）时，报告会直接标出提醒。"
+        "heading": "采集时的几个细节",
+        "bullets": [
+          "看磁盘 IO 等待用 `vmstat 1 2` 取最后一行，第一行是开机以来的平均值，看不出当前是否卡顿。",
+          "内存使用率按 `free -m` 的总量减去 `available` 来算，免得把 Linux 用来做缓存的内存误当成快满。",
+          "负载、内存或 IO 超标时，顺手带上前几条 `ps` 进程信息（IO 卡顿抓 `D` 状态进程），收到告警能先看一眼是谁占的。"
+        ]
       },
       {
-        "heading": "顺手盯紧 Certbot 和内核重启",
-        "paragraph": "看 Certbot 不能只盯 `certbot.timer` 是不是 `active`——定时器活着只代表“到点会触发”。脚本把下次触发时间、以及 `certbot.service` 最近一次的执行结果一并拉出来，配着证书剩余天数对照看，一眼就能分清是“还没到续期窗口”还是“续期真失败了”。\n\n末尾再扫一眼 `/var/run/reboot-required`：Ubuntu 自动打完内核安全补丁后会留这个标记，提醒你找个空闲时间重启生效。"
+        "heading": "防抖和冷却锁",
+        "paragraph": "如果在阈值附近来回波动，每次巡检都发消息很快就会刷屏。脚本里加了两层处理：\n\n一是迟滞区间。负载、内存、磁盘的恢复阈值设为告警阈值减 10；IO 等待是 25% 告警、15% 恢复；`TIME_WAIT` 是 1000 告警、500 恢复。落在中间区间时只记一条 `status=BUFFER`。\n\n二是冷却锁。每项指标对应一个 `.lock` 文件，记录上次发告警的时间戳，冷却期内（默认 900 秒）跳过推送。"
       },
       {
-        "heading": "主机归主机，应用归应用",
-        "paragraph": "这份巡检故意停在 Nginx 这一层，只看配置校验、端口监听和最近的错误日志，不去硬塞 Spring Boot 的业务逻辑。应用内部状态交给发布探针，机器和入口交给巡检脚本，各管一摊，出了问题一眼分清责任。"
+        "heading": "飞书推送确认后再改锁",
+        "paragraph": "发飞书走 `curl -4`（方便配机器 IPv4 白名单），用 `jq` 拼 JSON，避免消息里出现引号或换行把请求体拼坏。发完会检查返回体里的 `code` 是不是 `0`。\n\n写锁和删锁都放在确认 `code == 0` 之后。某次网络抖动发失败时，告警锁不会写，恢复锁也不会删，下一轮巡检接着重试。日志同步写到对应域日志和 `alert.log`。"
       }
     ]
   },
   {
     "slug": "mysql-backup-and-uploads",
-    "display_weight": 44,
+    "display_weight": 48,
     "cover_key": "sqlite",
     "pill_class": "pill-c4",
     "published_at": "2026-12-10",
-    "read_time": "3 min",
-    "title": "一篇文章、两张配图，博客数据到底拆成了几份？",
-    "excerpt": "只用 mysqldump 备了数据库，真到误删恢复那天，往往文章回来了、配图全变 404。理清博客的代码、文本和图片各自落在哪，发版、回滚和备份才不会互相打架。",
+    "read_time": "2 min",
+    "title": "记一下博客的数据分布和备份",
+    "excerpt": "一开始只想着定时备 MySQL，后来试着恢复才发现只导 SQL 会把配图丢掉。记一下博客的代码、文章和图片分别存在哪，方便后面排查和恢复。",
     "include_topology": false,
     "script_slug": "",
     "sections": [
       {
-        "paragraph": "很多人把博客跑起来之后，以为定时跑个 `mysqldump` 就万事大吉了。真要模拟一次“手滑删库重装”，把 SQL 导回去打开一看：**字都在，图全裂了。**\n\n因为这个博客的数据本来就拆成了三份，各自归不同的机制管：",
+        "paragraph": "博客跑起来以后，最初我只配了 `mysqldump` 备数据库。后来顺手试了一次重装恢复，SQL 导回去文章都在，但带图的文章图片全裂了。整套站点的东西拆成了三份：",
         "bullets": [
-          "**前后端代码**：封在 Docker 镜像里，跟着 Git 标签发版和回滚，随时可重建。",
-          "**文章正文与各类记录**：存在宿主机 **MySQL 8.0** 里。",
-          "**上传的配图**：落在宿主机独立的持久化上传目录中，挂载进容器供访问。"
+          "页面和后端代码：打在 Docker 镜像里，跟着标签发布和回滚，随时可以重新拉。",
+          "文章正文和记录：存在宿主机的 MySQL 8.0 里。",
+          "上传的配图：存在宿主机的 `data/uploads` 目录，挂载到容器里的 `/data/uploads`。"
         ]
       },
       {
-        "heading": "图片和文字，都不跟着镜像丢",
-        "paragraph": "后台粘贴或拖入截图时，后端会同时校验扩展名、MIME 和文件魔数（只放行常见位图，拒绝 SVG），重命名后落进宿主机上传目录，再把站内路径插进 Markdown。**数据库里存的从来不是图片本身，而是一行路径。**\n\n文章正文也一样：仓库里的默认样例只在数据库空表时导入一次。一旦库里有了内容，重新发版不会把你在后台改过的段落覆盖掉——既享受了自动部署，又不用为了改个错别字去走一遍 CI/CD。"
+        "heading": "配图和文章不会被发版覆盖",
+        "paragraph": "后台上传图片后，后端会检查类型、重新命名，把文件写进上传目录，再把 `/uploads/` 开头的路径插进 Markdown。数据库里只存路径，不存图片本身。\n\n文章表只在空库启动时导入一次默认内容。库里有了数据后，后面发新版本不会把后台写好的文章覆盖掉。"
       },
       {
-        "heading": "两个计数器，两套写法",
-        "paragraph": "博客里有两个计数器，重要程度和写入频率完全不同，我没用同一种方式糊弄过去：",
+        "heading": "活跃度和浏览量的记法",
         "bullets": [
-          "**发文活跃度**：低频但必须准确。正式发布、重新发布和有效编辑，都和写文章包在**同一个数据库事务**里，按北京时间汇总；存草稿、重复保存相同内容、刷浏览都不算，下线或删除文章也不会抹掉历史格子。",
-          "**文章浏览量**：高频但允许极小误差。如果每次刷新都直接写库，2C2G 上很容易把无意义的磁盘写入放大。现在浏览量先在应用内存里累计，**定时批量合并写回**，前台读取时实时加上尚未落库的那一小段增量。"
+          "发文活跃度：按北京时间汇总在 `post_activity` 表里，只有正式发布或改了内容保存时，才和文章更新在同一个事务里加一；存草稿、重复保存同样内容和刷阅读都不会算。",
+          "浏览量：读文章时先在内存里累加，默认每 30 秒批量写回数据库一次，前台读取时会把还没落库的那部分加上，减少每次刷新都写库。"
         ]
       },
       {
-        "heading": "把数据库权限拆成两把钥匙",
-        "paragraph": "应用容器虽然能连宿主机 MySQL，但我没给它一个通吃的账号：",
-        "bullets": [
-          "**容器运行账号**：只给日常读写和自动迁移建表所需的最小权限，直接砍掉 `DROP`、`LOCK TABLES`、`TRIGGER` 这类高危权限。第一次部署时我就踩过一个小坑——一开始忘了给建表权限，结果应用启动直接卡在 Flyway 初始化历史表那一步。",
-          "**本地备份/恢复账号**：只允许宿主机回环地址连入，才补齐 `LOCK TABLES`、`DROP` 等备份恢复所需的权限。"
-        ]
+        "heading": "数据库拆了两个账号",
+        "paragraph": "给应用容器配的账号只开了日常读写和建表迁移权限，去掉了 `DROP`、`LOCK TABLES` 这些权限。第一次部署时忘了给建表权限，应用启动卡在了 Flyway 初始化那一步，补上后才起来。备份和恢复用单独的账号，只允许本机连入。"
       },
       {
-        "heading": "备份数据库时，别忘了顺手打包图片",
-        "paragraph": "备份脚本的核心就是用 `mysqldump` 导出一份 InnoDB 一致性快照并压缩：\n\n```bash\nMYSQL_PWD=\"$DB_PASSWORD\" mysqldump --protocol=TCP --host=127.0.0.1 \\\n  --single-transaction --routines --triggers --no-tablespaces \\\n  -- \"$DB_NAME\" | gzip -c > \"$tmp\"\n```\n\n落盘前先收紧文件权限、校验压缩包解压后非空再原子改名，旧备份默认按周自动清理。\n\n> **记住：`mysqldump` 只备数据库，不包含上传的配图目录。** 做定时备份时，把图片目录一起 `tar` 打包带走；做恢复演练时，别只盯着 SQL 导入成功，专门打开一篇带图文章，确认文字和图片都能正常显示才算真的能救回来。"
+        "heading": "备份脚本",
+        "paragraph": "数据库备份用 `backup-mysql.sh`，核心是 `mysqldump` 导出压缩文件，默认保留 7 天：\n\n```bash\nmysqldump --single-transaction --routines --triggers --no-tablespaces \"$DB_NAME\" | gzip -c > backup.sql.gz\n```\n\n这份压缩包里没有配图目录，做备份时要把 `data/uploads` 一起打包；恢复验证时打开一篇带图文章，确认文字和图片都能显示。"
       }
     ]
   }
