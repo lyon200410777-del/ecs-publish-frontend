@@ -1,4 +1,4 @@
-# 两段必须配套使用，修改后先运行 nginx -t，再重载。
+# 公网 80/443 与独立管理端口使用不同的 server。修改后先运行 nginx -t，再重载。
 # ── 第一段：仅将下面五条 zone 指令取消注释后放入 http {}，不能放进 server {}。
 # limit_req_zone  $binary_remote_addr zone=showcase_login:1m   rate=5r/m;
 # limit_req_zone  $binary_remote_addr zone=showcase_upload:1m  rate=10r/m;
@@ -10,7 +10,11 @@
 # server { listen 80 default_server; server_name _; return 444; }
 # server { listen 443 ssl default_server; ssl_reject_handshake on; return 444; }
 
-# ── 第二段：放在现有 HTTPS server {} 内，保留 Certbot 管理的证书和重定向。
+# ── 第二段：只放在公网 80 和 443 的 server {} 内，80 必须放在 return 301 之前。
+# 在选择 location 前拦截后台页面和 API，包括登录和上传。兼容 Spring 的路径参数。
+if ($uri ~ "^/(?:api(?:;[^/]*)?/v1(?:;[^/]*)?/)?admin(?:[;/]|$)") { return 404; }
+
+# ── 第三段：HTTPS 反代共用配置。独立管理端口只复用此段，保留其来源限制。
 # 子 location 不单独设置 add_header 或 proxy_set_header，以免覆盖这里的整组配置。
 client_body_timeout 15s;
 limit_req_status 429;
@@ -47,6 +51,13 @@ location = /api/v1/admin/uploads {
 
 location ^~ /api/v1/admin/ {
     client_max_body_size 5m;
+    proxy_pass http://127.0.0.1:8080;
+}
+
+# 与现网一致，避免 Nginx 把文章列表重定向到带尾斜杠的路径。
+location = /api/v1/posts {
+    client_max_body_size 1m;
+    limit_req zone=showcase_post burst=10 nodelay;
     proxy_pass http://127.0.0.1:8080;
 }
 

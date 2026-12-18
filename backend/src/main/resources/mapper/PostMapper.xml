@@ -13,8 +13,17 @@
     <select id="byId" resultType="dev.showcase.vo.ContentViews$Post">
         SELECT <include refid="card"/>, content_md FROM posts WHERE id = #{id}
     </select>
-    <select id="slugById" resultType="string">
-        SELECT slug FROM posts WHERE id = #{id}
+    <insert id="recordSubmission">
+        INSERT INTO post_activity (activity_date, submissions) VALUES (#{date}, 1)
+        ON DUPLICATE KEY UPDATE submissions = submissions + 1
+    </insert>
+    <select id="hasActivity" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM post_activity)
+    </select>
+    <select id="activity" resultType="dev.showcase.vo.SiteViews$ActivityDay">
+        SELECT activity_date, submissions FROM post_activity
+        WHERE activity_date BETWEEN #{start} AND #{through}
+        ORDER BY activity_date
     </select>
     <select id="bySlug" resultType="dev.showcase.vo.ContentViews$Post">
         SELECT <include refid="card"/>, content_md FROM posts WHERE slug = #{slug}

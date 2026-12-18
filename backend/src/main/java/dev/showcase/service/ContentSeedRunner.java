@@ -75,13 +75,15 @@ public class ContentSeedRunner implements ApplicationRunner {
     }
 
     private void seedPosts() throws IOException {
+        // 只在活动表为空时补记整批种子，避免仅清空文章表后重复累计历史次数。
+        boolean recordActivity = !posts.hasActivity();
         for (JsonNode row : rows("posts.json")) {
             ObjectNode post = (ObjectNode) row;
             LocalDate date = LocalDate.parse(post.path("published_at").asText());
             post.put("published_at", date.atStartOfDay().toInstant(ZoneOffset.UTC).toString());
             post.put("status", "PUBLISHED");
             post.put("content_md", markdown(post.path("sections")));
-            posts.insert(decode(post, PostInput.class));
+            posts.seed(decode(post, PostInput.class), recordActivity);
         }
     }
 

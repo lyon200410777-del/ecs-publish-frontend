@@ -188,7 +188,6 @@
     border-color: var(--border);
     font-weight: 500;
   }
-  .probe-pill { padding: 0.34rem 0.625rem; font-size: 0.75rem; }
   .pulse-dot {
     width: 6px;
     height: 6px;
@@ -196,11 +195,10 @@
     background: currentColor;
     animation: pulse 2.2s ease-out infinite;
   }
-  .pill-error .pulse-dot { animation: none; }
   .heat-0 { background: var(--border); }
-  .heat-1 { background: color-mix(in srgb, var(--success) 26%, var(--content)); }
-  .heat-2 { background: color-mix(in srgb, var(--success) 48%, var(--content)); }
-  .heat-3 { background: color-mix(in srgb, var(--success) 72%, var(--content)); }
+  .heat-1 { background: color-mix(in srgb, var(--success) 46%, var(--content)); }
+  .heat-2 { background: color-mix(in srgb, var(--success) 64%, var(--content)); }
+  .heat-3 { background: color-mix(in srgb, var(--success) 82%, var(--content)); }
   .heat-4 { background: var(--success); }
 
   .cover-stage {
@@ -235,7 +233,6 @@
   .skeleton { animation: breathe 1.4s ease-in-out infinite alternate; }
 
   @media (width < 24rem) {
-    .probe-pill { padding: 0.3rem 0.45rem; font-size: 0.65rem; }
     .topbar .icon-button { width: 1.6rem; }
     .topbar .monogram { width: 1.65rem; height: 1.65rem; }
     .topbar button:has(.monogram) { gap: 0.3rem; font-size: 0.9rem; }

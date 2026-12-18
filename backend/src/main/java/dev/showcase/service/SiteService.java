@@ -65,8 +65,8 @@ public class SiteService {
     }
 
     public Overview overview() {
-        return new Overview(build, runtime(), posts.list("PUBLISHED"), scripts.list(true),
-                repos.list(true), releases(10));
+        return new Overview(build, posts.list("PUBLISHED"), scripts.list(true),
+                repos.list(true), releases(10), posts.activity());
     }
 
     public Dashboard dashboard() {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, fetchOverview, fetchPost, fetchProbe, fetchScript, unwrap } from '../src/api'
+import { api, fetchOverview, fetchPost, fetchScript, unwrap } from '../src/api'
 
 const envelope = <T>(data: T) => ({ code: 0, message: 'ok', data, timestamp: '2026-12-17T00:00:00Z' })
 const denied = { ...envelope(null), code: 401, message: 'Authentication required' }
@@ -22,11 +22,13 @@ describe('ApiResponse', () => {
     expect(request).toHaveBeenCalledWith('/api/v1/admin/me', expect.objectContaining({ credentials: 'same-origin' }))
   })
 
-  it('keeps the health probe as plain text and unwraps SQL latency', async () => {
-    const runtime = { ok: true, latencyMs: 1.25 }
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('ok\n'))
-      .mockResolvedValueOnce(Response.json(envelope(runtime))))
-    await expect(fetchProbe()).resolves.toMatchObject({ runtime, healthMs: expect.any(Number) })
+  it('fetches activity with the overview without probing ECS', async () => {
+    const postActivity = { start: '2026-09-28', through: '2026-12-18', days: [] }
+    const request = vi.fn(async () => Response.json(envelope({ postActivity })))
+    vi.stubGlobal('fetch', request)
+    expect((await fetchOverview()).postActivity).toEqual(postActivity)
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith('/api/v1/overview', expect.any(Object))
   })
 
   it('visits posts each time but shares in-flight script details until a fresh overview', async () => {

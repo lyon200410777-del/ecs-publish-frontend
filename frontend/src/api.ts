@@ -76,9 +76,15 @@ export interface Release {
   deployedAt: string
 }
 
+export interface PostActivity {
+  start: string
+  through: string
+  days: { activityDate: string; submissions: number }[]
+}
+
 export interface Overview {
+  postActivity: PostActivity
   build: Build
-  runtime: Runtime
   posts: PostCard[]
   scripts: ScriptCard[]
   repos: Repo[]
@@ -140,18 +146,4 @@ export function fetchScript(slug: string) {
     if (scriptCache.get(slug) === detail) scriptCache.delete(slug)
   })
   return detail
-}
-
-async function checkHealth() {
-  // 浏览器计时包含网络往返，读完响应正文再停止；readyz 的 latencyMs 只代表数据库耗时。
-  const start = performance.now()
-  const response = await request('/healthz')
-  if (!response.ok || (await response.text()).trim() !== 'ok') throw new Error('Invalid health response')
-  return performance.now() - start
-}
-
-export async function fetchProbe() {
-  const [healthMs, runtime] = await Promise.all([checkHealth(), api<Runtime>('/readyz')])
-  if (!runtime.ok) throw new Error('Not ready')
-  return { healthMs, runtime }
 }

@@ -203,7 +203,9 @@ jobs:
           assert.equal((await data(await request('/api/v1/readyz'))).ok, true)
           const overview = await data(await request('/api/v1/overview'))
           assert.equal(overview.build.version, EXPECTED_VERSION)
-          assert.equal(overview.runtime.ok, true)
+          assert.equal('runtime' in overview, false)
+          const submissions = ({ postActivity }) => postActivity.days.reduce((n, day) => n + day.submissions, 0)
+          const before = submissions(overview)
           for (const key of ['posts', 'scripts', 'repos', 'releases']) assert.ok(Array.isArray(overview[key]), key)
           const script = await data(await request('/api/v1/scripts/ops-ecs-check'))
           assert.equal(script.slug, 'ops-ecs-check')
@@ -235,6 +237,10 @@ jobs:
             json('PUT', { ...post, status: 'PUBLISHED' }, admin)))
           assert.equal(published.status, 'PUBLISHED')
           assert.ok(published.publishedAt)
+          const afterPublish = await data(await request('/api/v1/overview'))
+          if (afterPublish.postActivity.start === overview.postActivity.start) {
+            assert.equal(submissions(afterPublish), before + 1)
+          }
 
           const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64')
           const form = new FormData()

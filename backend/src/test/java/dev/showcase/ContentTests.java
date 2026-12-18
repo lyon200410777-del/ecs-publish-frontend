@@ -4,6 +4,7 @@ import dev.showcase.dto.PostInput;
 import dev.showcase.mapper.PostMapper;
 import dev.showcase.security.Digests;
 import dev.showcase.service.AuditService;
+import dev.showcase.service.ContentSeedRunner;
 import dev.showcase.service.PostService;
 import jakarta.servlet.http.Cookie;
 import java.util.ArrayList;
@@ -126,6 +127,61 @@ class ContentTests extends ApiTest {
 
     private long storedViews(String slug) {
         return db.queryForObject("SELECT view_count FROM posts WHERE slug = ?", Long.class, slug);
+    }
+
+    private int todaysSubmissions() throws Exception {
+        var activity = ok(get(API + "/overview")).path("postActivity");
+        String today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString();
+        assertThat(activity.path("through").asText()).isEqualTo(today);
+        for (var day : activity.path("days")) {
+            if (day.path("activityDate").asText().equals(today)) return day.path("submissions").asInt();
+        }
+        return 0;
+    }
+
+    @Test
+    void reseedingPostsPreservesActivity(@Autowired ContentSeedRunner seed) throws Exception {
+        String activityQuery = "SELECT activity_date, submissions FROM post_activity ORDER BY activity_date";
+        var originalActivity = db.queryForList(activityQuery);
+        assertThat(originalActivity).isNotEmpty();
+        String postCountQuery = "SELECT COUNT(*) FROM posts";
+        int originalPostCount = db.queryForObject(postCountQuery, Integer.class);
+
+        db.update("DELETE FROM posts");
+        db.update("DELETE FROM post_activity");
+        seed.run(null);
+        assertThat(db.queryForList(activityQuery)).isEqualTo(originalActivity);
+
+        db.update("DELETE FROM posts");
+        seed.run(null);
+        assertThat(db.queryForObject(postCountQuery, Integer.class)).isEqualTo(originalPostCount);
+        assertThat(db.queryForList(activityQuery)).isEqualTo(originalActivity);
+    }
+
+    @Test
+    void countsPublishedRevisionsOnlyOnceAndKeepsHistory() throws Exception {
+        var cookie = login();
+        int before = todaysSubmissions();
+        var draft = ok(body(post(ADMIN + "/posts").cookie(cookie), POST));
+        String url = ADMIN + "/posts/" + draft.get("id").asLong();
+        ok(body(put(url).cookie(cookie), POST.replace("Heading", "Another draft")));
+        assertThat(todaysSubmissions()).isEqualTo(before);
+        String live = POST.replace("DRAFT", "PUBLISHED");
+        ok(body(put(url).cookie(cookie), live));
+        ok(get(API + "/posts/new-post"));
+        posts.flushViews();
+        ok(body(put(url).cookie(cookie), live));
+        assertThat(todaysSubmissions()).isEqualTo(before + 1);
+        ok(body(put(url).cookie(cookie), live.replace("Heading", "Second")));
+        ok(body(put(url).cookie(cookie), live.replace("Heading", "Third")));
+        ok(body(put(url).cookie(cookie), POST));
+        assertThat(todaysSubmissions()).isEqualTo(before + 3);
+        ok(body(put(url).cookie(cookie), live));
+        ok(delete(url).cookie(cookie).header("Origin", ORIGIN));
+        assertThat(todaysSubmissions()).isEqualTo(before + 4);
+        ok(body(post(ADMIN + "/posts").cookie(cookie), live));
+        api(body(post(ADMIN + "/posts").cookie(cookie), live), 409);
+        assertThat(todaysSubmissions()).isEqualTo(before + 5);
     }
 
     @Test

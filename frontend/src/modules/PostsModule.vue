@@ -6,7 +6,7 @@ import CoverArt from '../components/CoverArt.vue'
 import PostMeta from '../components/PostMeta.vue'
 import PostReader from '../components/PostReader.vue'
 
-const props = defineProps<{ posts: PostCard[]; slug?: string }>()
+const props = defineProps<{ posts: PostCard[]; slug?: string; version: string }>()
 defineEmits<{ visited: [post: Post] }>()
 const tiles = computed(() => computeWeightedSpans(props.posts))
 const coverClasses: Record<Tier, string> = {
@@ -19,7 +19,7 @@ const coverClasses: Record<Tier, string> = {
 </script>
 
 <template>
-  <PostReader v-if="slug" :key="slug" :slug="slug" @visited="$emit('visited', $event)" />
+  <PostReader v-if="slug" :key="slug" :slug="slug" :version="version" @visited="$emit('visited', $event)" />
 
   <section v-else class="grid grid-cols-1 gap-4 sm:grid-cols-12">
     <h1 class="sr-only">文章</h1>

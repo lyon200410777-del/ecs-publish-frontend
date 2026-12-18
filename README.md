@@ -46,7 +46,7 @@ sudo install -d -o 10001 -g 10001 -m 0750 ./data/uploads
 docker login crpi-example-vpc.cn-beijing.personal.cr.aliyuncs.com
 ```
 
-在 `.env` 中设置 `ACR_IMAGE_REPO`、`MYSQL_PASSWORD` 和 `APP_ORIGIN`。数据库连接默认使用 `MYSQL_HOST=host.docker.internal`、`MYSQL_PORT=3306` 和 `showcase` 库及用户。含 `$` 等特殊字符的密码可用单引号包住。`APP_ORIGIN` 填写公开站点的 HTTPS 源，末尾省略斜杠。用配置好的镜像生成管理员密码的 BCrypt 哈希。
+在 `.env` 中设置 `ACR_IMAGE_REPO`、`MYSQL_PASSWORD` 和 `APP_ORIGIN`。数据库连接默认使用 `MYSQL_HOST=host.docker.internal`、`MYSQL_PORT=3306` 和 `showcase` 库及用户。含 `$` 等特殊字符的密码可用单引号包住。`APP_ORIGIN` 填写浏览器实际访问后台的 HTTPS 源，含非默认端口，不带路径和末尾斜杠。用配置好的镜像生成管理员密码的 BCrypt 哈希。
 
 ```bash
 IMAGE=crpi-example-vpc.cn-beijing.personal.cr.aliyuncs.com/hejingyuecs/ecs0001:2.0.0
@@ -63,7 +63,9 @@ unset password
 bash deploy.sh 2.0.0
 ```
 
-把 `nginx-host.conf.example` 的 `location /` 合入现有 HTTPS 站点，保留 Certbot 配置，再执行 `sudo nginx -t && sudo systemctl reload nginx`。默认反代到 http://127.0.0.1:8080，请求体上限为 10 MiB。
+公网 80/443 隐藏导航中的“管理”，独立端口保留入口。宿主机 Nginx 负责隔离后台，更新镜像不会自动修改已启用的站点配置。
+
+按 `nginx-host.conf.example` 分段合入。已有的限流区不要重复定义。公网 80 和 443 的 `server` 都要加入第二段，放在 HTTP 重定向之前，使 `/admin`、`/api/v1/admin` 及其子路径直接返回 404。HTTPS 反代使用第三段，保留已有证书。独立管理端口使用单独的 `server`，保留隧道及来源限制，不加第二段。先检查 `sudo nginx -t`，通过后再重载。
 
 ## 更新、回滚和备份
 

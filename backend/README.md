@@ -26,7 +26,17 @@ Maven 从仓库根目录读取 `VERSION`、`content/`，把已有的 `frontend/d
 
 每个内容表只在空表时导入对应样例。首条发版以当前版本初始化为 `live`。清空某张内容表后重启会重新导入该表的样例。
 
-部署时按 [Nginx 示例](../deploy/nginx-host.conf.example) 分两处配置。将限流区定义放入 `http {}`，其余代理、请求体限制和安全响应头放入现有 HTTPS `server {}`。先运行 `nginx -t` 再重载。内部发版接口由宿主机直连 `127.0.0.1:8080`。
+V2 迁移按原始发布日期回填已发布文章。旧审计日志没有区分草稿与正式修改，历史编辑次数无法准确还原。V3 仅更新仍与旧版原文一致、未编辑过的四篇默认文章，保留链接、发布日期与浏览量。内容迁移不计入手动提交。
+
+文章活跃度按北京时间统计本周及之前 11 周，从周一开始。正式发布、重新发布和有改动的已发布文章各计一次。保存草稿、重复保存相同内容、浏览和删除不增加次数。下线或删除不抹去历史记录。文章写入和当日计数在同一事务中提交。
+
+部署时按 [Nginx 示例](../deploy/nginx-host.conf.example) 分三段配置。
+
+1. 将五条限流和连接区指令放入 `http {}`。
+2. 在公网 80 和 443 的 `server {}` 中拦截后台页面和管理接口。80 端口的拦截规则放在 `return 301` 前。
+3. 公网 HTTPS 和独立管理端口共用 HTTPS 反代配置。独立管理端口保留原有的来源限制。若管理端口不是 443，切换 Nginx 前须将该端口写入 `APP_ORIGIN`。
+
+先运行 `nginx -t` 再重载。内部发版接口由宿主机直连 `127.0.0.1:8080`。
 
 ## 前端对接
 
@@ -34,8 +44,8 @@ Maven 从仓库根目录读取 `VERSION`、`content/`，把已有的 `frontend/d
 
 | 响应或输入 | 字段约定 |
 | --- | --- |
-| `readyz` 和概览的 `runtime` | `ok, latencyMs, memUsedMb, memLimitMb, uptimeSec`，延迟来自 SQL 探测，内存为 JVM 堆使用量和上限 |
-| `overview` | `build, runtime, posts, scripts, repos, releases`，发版最多 10 条 |
+| `readyz` 和后台仪表盘的 `runtime` | `ok, latencyMs, memUsedMb, memLimitMb, uptimeSec`，延迟来自 SQL 探测，内存为 JVM 堆使用量和上限 |
+| `overview` | `build, posts, scripts, repos, releases, postActivity`，发版最多 10 条。文章提交数据包含起始日 `start`、截止日 `through` 和有提交的日期列表 `days[{ activityDate, submissions }]` |
 | 文章 | `id, slug, title, excerpt, coverKey, pillClass, status, displayWeight, includeTopology, scriptSlug, viewCount, publishedAt, createdAt, updatedAt`。详情和写入使用 `contentMd`。状态为 `DRAFT` 或 `PUBLISHED`。后台列表支持 `?status=` 筛选 |
 | 脚本 | `id, slug, displayWeight, tagline, flow, sourcePath, lineCount, sha256, enabled, createdAt, updatedAt`。后台详情和写入使用 `content`，后端计算行数和摘要 |
 | 公开脚本详情 | `GET /api/v1/scripts/{slug}` 返回已启用脚本的详情，含 `content`。脚本未启用或不存在时返回 404。`GET /api/v1/scripts` 列表不含正文 |

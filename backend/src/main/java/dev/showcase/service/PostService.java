@@ -5,7 +5,12 @@ import dev.showcase.mapper.PostMapper;
 import dev.showcase.security.ContentSanitizer;
 import dev.showcase.vo.ContentViews.Post;
 import dev.showcase.vo.ContentViews.PostCard;
+import dev.showcase.vo.SiteViews.PostActivity;
 import jakarta.annotation.PreDestroy;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
@@ -24,6 +29,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class PostService {
     private static final Logger log = LoggerFactory.getLogger(PostService.class);
     private static final int MAX_PENDING = 10_000;
+    private static final ZoneId BLOG_ZONE = ZoneId.of("Asia/Shanghai");
     // MySQL ROW/FULL 的 binlog 会带上整行 MEDIUMTEXT content_md，按文章合并写入以减少日志放大。
     private final ConcurrentHashMap<String, LongAdder> pending = new ConcurrentHashMap<>();
     private final ReentrantReadWriteLock views = new ReentrantReadWriteLock();
@@ -35,6 +41,12 @@ public class PostService {
         this.posts = posts;
         this.audit = audit;
         this.transactions = transactions;
+    }
+
+    public PostActivity activity() {
+        LocalDate today = LocalDate.now(BLOG_ZONE);
+        LocalDate start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(11);
+        return new PostActivity(start, today, posts.activity(start, today));
     }
 
     public List<PostCard> list(String status) {
@@ -114,27 +126,46 @@ public class PostService {
 
     @Transactional
     public Post create(PostInput input) {
-        insert(input);
+        check(input);
+        posts.insert(input);
         Post created = posts.bySlug(input.slug());
+        if ("PUBLISHED".equals(created.status())) posts.recordSubmission(LocalDate.now(BLOG_ZONE));
         audit.record("post.create", "post", created.id(), "新建文章");
         return created;
     }
 
-    void insert(PostInput input) {
+    boolean hasActivity() {
+        return posts.hasActivity();
+    }
+
+    void seed(PostInput input, boolean recordActivity) {
         check(input);
         posts.insert(input);
+        if (recordActivity) posts.recordSubmission(input.publishedAt().atZone(BLOG_ZONE).toLocalDate());
     }
 
     public Post update(long id, PostInput input) {
         check(input);
-        return change(id, slug -> {
+        return change(id, previous -> {
+            String slug = previous.slug();
             // 改名或撤回后旧 slug 无法再命中已发布行，在同一事务中先保存增量。
             long count = delta(slug);
             if (count > 0) posts.addViews(slug, count);
             ApiException.requireChange(posts.update(id, input));
+            Post saved = posts.byId(id);
+            if ("PUBLISHED".equals(saved.status()) && !revision(previous).equals(revision(saved))) {
+                posts.recordSubmission(LocalDate.now(BLOG_ZONE));
+            }
             audit.record("post.update", "post", id, "更新文章");
-            return posts.byId(id);
+            return saved;
         });
+    }
+
+    // 浏览量和更新时间不是编辑内容，重复保存同一版本不产生提交。
+    private static PostInput revision(Post post) {
+        return new PostInput(post.slug(), post.title(), post.excerpt(), post.contentMd(), post.coverKey(),
+                post.pillClass(), post.status(), post.displayWeight(), post.includeTopology(),
+                post.scriptSlug(), post.publishedAt());
     }
 
     public void delete(long id) {
@@ -145,14 +176,14 @@ public class PostService {
         });
     }
 
-    private Post change(long id, Function<String, Post> operation) {
+    private Post change(long id, Function<Post, Post> operation) {
         var lock = views.writeLock();
         lock.lock();
         try {
-            String slug = ApiException.required(posts.slugById(id));
+            Post previous = ApiException.required(posts.byId(id));
             // 写锁覆盖事务提交，防止并发读重新创建旧键。事务失败时保留原计数。
-            Post result = transactions.execute(status -> operation.apply(slug));
-            pending.remove(slug);
+            Post result = transactions.execute(status -> operation.apply(previous));
+            pending.remove(previous.slug());
             return result;
         } finally {
             lock.unlock();

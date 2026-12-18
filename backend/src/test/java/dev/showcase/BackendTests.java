@@ -44,9 +44,10 @@ class BackendTests extends ApiTest {
     }
 
     @Test
-    void readyAndOverviewShareAShortLivedSnapshot(@Autowired SiteService site) throws Exception {
+    void readinessStillCachesMetricsAndOverviewOmitsThem(@Autowired SiteService site) throws Exception {
         assertThat(site.runtime()).isSameAs(site.runtime());
-        assertThat(ok(get(API + "/readyz"))).isEqualTo(ok(get(API + "/overview")).get("runtime"));
+        assertThat(ok(get(API + "/readyz")).path("ok").asBoolean()).isTrue();
+        assertThat(ok(get(API + "/overview")).has("runtime")).isFalse();
     }
 
     @Test
@@ -87,8 +88,18 @@ class BackendTests extends ApiTest {
     void seedConvertsMarkdownAndPreservesEditsPerTable(@Autowired ContentSeedRunner runner,
                                                        @Autowired SiteMapper site) throws Exception {
         var post = ok(get(API + "/posts/ecs-2c2g-cicd-architecture"));
-        assertThat(post.get("contentMd").asText()).startsWith("## 一、按网络边界切开 CI 和 CD\n\n直接")
-                .contains("\n\n## 二、全而轻的单容器边界\n\n- 宿主机", "\n- 单镜像").doesNotEndWith("\n");
+        assertThat(post.get("contentMd").asText()).startsWith("## 一个版本号，三个核对点\n\n")
+                .contains("release-v<版本号>", "Java 21", "MySQL 8.0", "/opt/deploy/", "/build-info.json",
+                        "/api/v1/readyz", "APP_ORIGIN", ".last_good_release.json")
+                .doesNotContain("SQLite WAL", "release-v2.0.", "从 2.0.2 开始").doesNotEndWith("\n");
+        assertThat(post.get("excerpt").asText()).contains("Spring Boot").doesNotContain("SQLite");
+        var storage = ok(get(API + "/posts/go-sqlite-wal-2c2g"));
+        assertThat(storage.path("title").asText()).contains("MySQL").doesNotContain("SQLite");
+        assertThat(storage.path("contentMd").asText()).contains("post_activity", "mysqldump", "data/uploads");
+        assertThat(ok(get(API + "/posts/ssh-pam-async-notify")).path("contentMd").asText())
+                .contains("--no-block", "RuntimeMaxSec=45s", "msmtp").doesNotContain("恒返回");
+        assertThat(ok(get(API + "/posts/ubuntu-minimal-ecs-check")).path("contentMd").asText())
+                .contains("DOMAIN", "21 天", "certbot.timer", "--no-mail").doesNotContain("所有外部采集命令");
         assertThat(post.get("publishedAt").asText()).isEqualTo("2026-12-16T00:00:00Z");
         db.update("UPDATE posts SET content_md = 'edited'");
         db.update("DELETE FROM posts WHERE slug = 'ssh-pam-async-notify'");

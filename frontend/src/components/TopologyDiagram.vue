@@ -1,29 +1,29 @@
 <script setup lang="ts">
 // 坐标都以节点中心为基准。两行中心在 y=100、224，卡片上下边缘各距中心 40。
 const nodes = [
-  { x: 109, y: 100, w: 182, tone: 1, title: 'GitHub Monorepo', lines: ['ecs-publish-frontend', 'release-v$version'] },
-  { x: 109, y: 224, w: 182, tone: 1, title: 'Actions CI 门禁', lines: ['Lint · Test · 脱敏', 'MySQL 全栈冒烟'] },
-  { x: 295, y: 100, w: 142, tone: 4, title: 'ACR 构建机', lines: ['海外加速', '三阶段构建'] },
-  { x: 493, y: 100, w: 178, tone: 4, title: '阿里云 ACR', lines: ['hejingyuecs/ecs0001', 'SHA-256 Digest'] },
-  { x: 493, y: 224, w: 178, tone: 2, title: '国内 CD 链路', lines: ['deploy.sh · VPC 拉取'] },
+  { x: 109, y: 100, w: 182, tone: 1, title: 'GitHub', lines: ['ecs-publish-frontend', 'release-v<版本号>'] },
+  { x: 109, y: 224, w: 182, tone: 1, title: 'GitHub Actions', lines: ['版本校验 · 前后端测试', 'MySQL 8.0 冒烟测试'] },
+  { x: 295, y: 100, w: 142, tone: 4, title: 'ACR 构建', lines: ['Vue 3 · Maven', 'Java 21 运行时'] },
+  { x: 493, y: 100, w: 178, tone: 4, title: '阿里云 ACR', lines: ['镜像标签 <版本号>', '含 /opt/deploy/'] },
+  { x: 493, y: 224, w: 178, tone: 2, title: 'ECS 发布', lines: ['VPC 拉取镜像', 'deploy.sh 校验'] },
   { x: 713, y: 100, w: 186, tone: 2, title: '宿主机 Nginx', lines: ['80/443 · Certbot TLS', '反向代理'] },
   { x: 713, y: 224, w: 186, tone: 1, title: 'Spring Boot + Vue 3', lines: ['576m · 127.0.0.1:8080', './data/uploads'] },
-  { x: 918, y: 224, w: 172, tone: 4, title: '宿主机 MySQL 8.0', lines: ['仅内网 · 桥接穿透', 'showcase 最小权限'] },
+  { x: 918, y: 224, w: 172, tone: 4, title: '宿主机 MySQL 8.0', lines: ['Docker 网桥连接', '文章 · 提交记录'] },
 ]
 </script>
 
 <template>
   <div class="max-w-full overflow-x-auto" tabindex="0" role="region" aria-label="部署拓扑图，可横向滚动">
     <svg class="block w-full min-w-[960px]" viewBox="0 0 1040 364" preserveAspectRatio="xMidYMid meet"
-      role="img" aria-label="宿主机 Nginx 转发至 Spring Boot 和 Vue 3，应用通过内网桥接访问宿主机 MySQL 8.0，showcase 账号使用最小权限，回滚仅影响应用">
+      role="img" aria-label="Git 标签触发 CI 与镜像构建，ECS 通过 VPC 拉取镜像。宿主机 Nginx 转发至应用，Spring Boot 通过 Docker 网桥访问 MySQL 8.0，回滚只切换应用镜像。">
       <g fill="var(--content)" stroke="var(--border)" stroke-width="1.5">
         <rect x="4" y="4" width="376" height="356" rx="16" />
         <rect x="390" y="4" width="646" height="356" rx="16" />
         <rect x="604" y="44" width="416" height="284" rx="13" fill="var(--chart-2)" fill-opacity=".035" stroke="var(--chart-2)" stroke-opacity=".38" />
       </g>
       <g class="font-mono" font-size="13" font-weight="600" letter-spacing="1">
-        <text x="19" y="31" fill="var(--chart-1)">OVERSEAS CI / BUILD</text>
-        <text x="405" y="31" fill="var(--chart-2)">ALIBABA CLOUD CHINA · ZERO CROSS-BORDER CD</text>
+        <text x="19" y="31" fill="var(--chart-1)">源码、测试与构建</text>
+        <text x="405" y="31" fill="var(--chart-2)">镜像仓库与 ECS 部署</text>
       </g>
       <g stroke="var(--chart-2)" stroke-width="1.8" fill="none">
         <rect x="903" y="74" width="30" height="12" rx="3" />
@@ -52,7 +52,7 @@ const nodes = [
       </g>
       <g text-anchor="middle" font-size="13" font-weight="600">
         <rect x="829" y="288" width="178" height="28" rx="14" fill="var(--chart-4)" fill-opacity=".12" />
-        <text x="918" y="307" fill="var(--chart-4)">7天热备 (mysqldump)</text>
+        <text x="918" y="307" fill="var(--chart-4)">数据库备份 · 默认 7 天</text>
         <text x="603" y="346" class="font-mono" fill="var(--chart-3)">↺ Auto-Rollback (App Only)</text>
       </g>
     </svg>

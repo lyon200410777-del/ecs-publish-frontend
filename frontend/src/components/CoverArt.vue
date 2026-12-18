@@ -70,7 +70,7 @@ const coverKey = computed(() => ['pam', 'check', 'sqlite'].includes(props.coverK
         <rect x="291" y="65" width="94" height="103" rx="10" />
         <path d="M311 121h54m-54 14h38" stroke-linecap="round" />
       </g>
-      <text x="338" y="104" fill="currentColor" text-anchor="middle" font-size="23">WAL</text>
+      <text x="338" y="104" fill="currentColor" text-anchor="middle" font-size="21">SQL</text>
     </svg>
   </div>
 </template>

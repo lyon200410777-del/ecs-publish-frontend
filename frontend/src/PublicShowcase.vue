@@ -10,14 +10,16 @@ import { currentRoute } from './navigation'
 import type { Post } from './api'
 import { useOverview } from './useOverview'
 
-const { overview, runtime, healthMs, history, failed, probing, offline, probe, load } = useOverview()
+const { overview, failed, load } = useOverview()
 const route = ref(currentRoute())
 const active = computed(() => route.value.page.id)
 const wide = computed(() => active.value === 'scripts' || active.value === 'cicd')
 
 function recordVisit(post: Post) {
-  const card = overview.value?.posts.find(item => item.id === post.id)
-  if (card) card.viewCount = post.viewCount
+  const current = overview.value
+  if (!current) return
+  const posts = current.posts.map(card => card.id === post.id ? { ...card, viewCount: post.viewCount } : card)
+  overview.value = { ...current, posts }
 }
 
 function updateRoute() {
@@ -30,8 +32,7 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
 
 <template>
   <div class="aurora-bg min-h-screen">
-    <TopNav :active="active" :health-ms="healthMs" :offline="offline || failed"
-      :busy="probing || (!overview && !failed)" @probe="failed ? load() : probe()" />
+    <TopNav :active="active" />
 
     <div class="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <section v-if="failed" class="card lg:col-span-12 flex flex-wrap items-center justify-between gap-4 p-6" role="alert">
@@ -53,16 +54,16 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
 
       <template v-else>
         <main :class="wide ? 'lg:col-span-12 lg:order-1 min-w-0' : 'lg:col-span-8 lg:order-2 min-w-0'">
-          <PostsModule v-if="active === 'posts'" :posts="overview.posts" :slug="route.slug" @visited="recordVisit" />
+          <PostsModule v-if="active === 'posts'" :posts="overview.posts" :slug="route.slug"
+            :version="overview.build.version" @visited="recordVisit" />
           <ScriptsModule v-else-if="active === 'scripts'" :scripts="overview.scripts" />
           <CicdModule v-else-if="active === 'cicd'" :build="overview.build" :releases="overview.releases" />
           <ReposModule v-else :repos="overview.repos" />
         </main>
         <aside :class="wide
-          ? 'lg:col-span-12 lg:order-2 grid grid-cols-1 md:grid-cols-3 gap-4'
+          ? 'lg:col-span-12 lg:order-2 grid grid-cols-1 md:grid-cols-2 gap-4'
           : 'lg:col-span-4 lg:order-1 grid grid-cols-1 gap-4 lg:sticky lg:top-20'">
-          <LeftSidebar :health-ms="healthMs" :runtime="runtime" :history="history"
-            :offline="offline" :probing="probing" @probe="probe" />
+          <LeftSidebar :activity="overview.postActivity" />
         </aside>
       </template>
     </div>
