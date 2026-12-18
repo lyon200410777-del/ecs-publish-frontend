@@ -4,8 +4,8 @@
     "display_weight": 96,
     "language": "Vue · Java · Docker",
     "pill_class": "pill-c1",
-    "visibility": "private",
-    "public_url": "",
+    "visibility": "public",
+    "public_url": "https://github.com/lyon200410777-del/ecs-publish-frontend",
     "role": "CI/CD 全栈展示站",
     "description": "本站点源码：Vue 3 + Spring Boot 3（Java 21）单容器多阶段构建，内网桥接宿主机 MySQL 8.0，直连阿里云 ACR hejingyuecs/ecs0001，覆盖双探针与自动回滚。",
     "architecture": "GitHub Tag → ACR 单镜像构建 → 云效 CD → VPC 内网拉取 → 应用单容器 + 宿主机 MySQL 8.0"
@@ -15,11 +15,11 @@
     "display_weight": 82,
     "language": "Bash",
     "pill_class": "pill-c2",
-    "visibility": "private",
-    "public_url": "",
-    "role": "ECS 单机运维脚本集",
-    "description": "面向 Ubuntu 24.04 的最小依赖 Bash 脚本：SSH PAM 异步通知、单机资源与 TLS 证书巡检、msmtp 公共发信接口。",
-    "architecture": "sshd → PAM → hook → systemd-run → notify → send-mail → msmtp"
+    "visibility": "public",
+    "public_url": "https://github.com/lyon200410777-del/ops-scripts",
+    "role": "ECS 监控与飞书告警脚本",
+    "description": "面向 Ubuntu 24.04 的轻量 Bash 监控脚本：01_host_resource 巡检负载、内存、磁盘、IO 等待与网络连通性；common 提供迟滞防抖、冷却锁、双写日志与飞书 IPv4 推送。",
+    "architecture": "定时触发 → 01_host_resource → common（冷却锁 · 双写日志）→ 飞书机器人 & alert.log"
   },
   {
     "name": "linux-ops-notes",
@@ -31,16 +31,5 @@
     "role": "排障与复盘库",
     "description": "Linux 实战排障日志、事故 Postmortem 复盘与高频排障速查清单。",
     "architecture": "生产排障 → Postmortem 根因复盘 → 沉淀自动化脚本"
-  },
-  {
-    "name": "WinKit",
-    "display_weight": 42,
-    "language": "Tooling",
-    "pill_class": "pill-c4",
-    "visibility": "private",
-    "public_url": "",
-    "role": "Windows 工具集",
-    "description": "个人 Windows 轻量效率工具集，服务跨平台开发与远端运维工作流。",
-    "architecture": "Windows 本地工具 ↔ Linux ECS 远端交付"
   }
 ]

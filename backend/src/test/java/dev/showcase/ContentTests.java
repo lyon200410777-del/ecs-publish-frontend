@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ContentTests extends ApiTest {
     private static final String POST = """
             {"slug":"new-post","title":"New","excerpt":"Summary","displayWeight":99,
-             "contentMd":"## Heading","status":"DRAFT","includeTopology":true,"scriptSlug":"ops-ecs-check"}
+             "contentMd":"## Heading","status":"DRAFT","includeTopology":true,"scriptSlug":"01_host_resource"}
             """;
     private static final String SCRIPT = """
             {"slug":"new-script","displayWeight":60,"content":"echo test\\nexit 0\\n","enabled":false}
@@ -82,7 +82,7 @@ class ContentTests extends ApiTest {
     void conflictingRenameRollsBackViewsWithoutDroppingTheBuffer(@Autowired PostMapper mapper,
                                                                 @Autowired TransactionTemplate tx) throws Exception {
         var service = new PostService(mapper, null, tx);
-        String slug = "go-sqlite-wal-2c2g";
+        String slug = "mysql-backup-and-uploads";
         long before = storedViews(slug);
         var article = service.visit(slug, true);
         String duplicate = POST.replace("new-post", "ecs-2c2g-cicd-architecture");
@@ -213,7 +213,7 @@ class ContentTests extends ApiTest {
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void concurrentViewsDoNotLoseIncrements() throws Exception {
-        String slug = "go-sqlite-wal-2c2g";
+        String slug = "mysql-backup-and-uploads";
         long before = storedViews(slug);
         var results = new HashSet<Long>();
         try (var pool = Executors.newFixedThreadPool(6)) {

@@ -46,6 +46,7 @@
 
 @theme inline {
   --color-muted: var(--muted-foreground);
+  --color-foreground: var(--foreground);
   --color-link: var(--link);
   --color-error: var(--error);
   --color-line: var(--border);
@@ -240,13 +241,547 @@
 }
 
 @keyframes flow { to { stroke-dashoffset: -22; } }
+@keyframes dust-a { to { stroke-dashoffset: -14.1; } }
+@keyframes dust-b { to { stroke-dashoffset: -23.1; } }
+@keyframes streak {
+  0% { stroke-dashoffset: 18; opacity: 0; }
+  12% { opacity: 0.7; }
+  80% { opacity: 0.55; }
+  100% { stroke-dashoffset: -102; opacity: 0; }
+}
+@keyframes star-glide {
+  0% { offset-distance: 0%; opacity: 0; }
+  12% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { offset-distance: 100%; opacity: 0; }
+}
+@keyframes spin { to { transform: rotate(1turn); } }
+@keyframes comet { from { stroke-dashoffset: 9; } to { stroke-dashoffset: -100; } }
+@keyframes twinkle { 50% { transform: scale(0.9); opacity: 0.8; } }
+@keyframes beacon { 0%, 100% { opacity: 0.18; transform: scale(0.9); } 50% { opacity: 0.6; transform: scale(1.35); } }
+@keyframes station-float { 0%, 100% { transform: translateY(-2px); } 50% { transform: translateY(2px); } }
+@keyframes drift { to { transform: translateX(6px); } }
+@keyframes halo { from { transform: scale(1); opacity: 0.7; } to { transform: scale(1.45); opacity: 0; } }
 @keyframes pulse {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 45%, transparent); }
   70%, 100% { box-shadow: 0 0 0 5px transparent; }
 }
 @keyframes pop { from { opacity: 0; transform: translateY(6px); } }
 @keyframes breathe { from { opacity: 0.45; } to { opacity: 1; } }
+.stage-fade-enter-active, .stage-fade-leave-active { transition: opacity 180ms ease, transform 180ms ease; }
+.stage-fade-enter-from, .stage-fade-leave-to { opacity: 0; transform: translateY(6px); }
+
+/* ===== 公开站点：Sol · Terre · Astra · Luna（只作用于 .showcase，后台样式不变） ===== */
+@property --orbit-1 { syntax: "<color>"; inherits: true; initial-value: #ffc35c; }
+@property --orbit-2 { syntax: "<color>"; inherits: true; initial-value: #ff7a9a; }
+
+.showcase {
+  --background: #060918;
+  --card: #0f1322;
+  --content: #0b0f1c;
+  --border: #232b45;
+  --card-border: #1c2339;
+  --foreground: #eef1fa;
+  --muted-foreground: #97a1bc;
+  --code-foreground: #d9e0f2;
+  --primary: var(--orbit-1);
+  --orbit-ink: #0d0f18;
+  position: relative;
+  isolation: isolate;
+  background: var(--background);
+  transition: --orbit-1 650ms ease, --orbit-2 650ms ease;
+}
+[data-theme="light"] .showcase {
+  --background: #f7f4ee;
+  --card: #fffdf9;
+  --content: #f3efe7;
+  --border: #e3dccf;
+  --card-border: #ebe5d9;
+  --foreground: #1b1d27;
+  --muted-foreground: #5d6375;
+  --code-foreground: #272c3b;
+}
+
+/* 统一的四色天体体系：日落金 → 玫瑰；翡翠 → 海蓝；长春花蓝 → 紫；月光冰蓝 → 薰衣草。
+   每组都拉开色相跨度，避免同色系叠加在深蓝底上发浑（琥珀配珊瑚会偏褐）。 */
+.showcase {
+  --chart-1: #7aa7ff;
+  --chart-2: #3ddc97;
+  --chart-3: #ffc35c;
+  --chart-4: #c48bff;
+}
+[data-theme="light"] .showcase {
+  --chart-1: #3d63e0;
+  --chart-2: #0f9f6e;
+  --chart-3: #c47406;
+  --chart-4: #8b46d6;
+}
+.showcase[data-module="posts"] { --orbit-1: #ffc35c; --orbit-2: #ff7a9a; --link: #ffcb73; }
+.showcase[data-module="scripts"] { --orbit-1: #3ddc97; --orbit-2: #38bdf8; --link: #5fe3ad; }
+.showcase[data-module="cicd"] { --orbit-1: #8aa2ff; --orbit-2: #c48bff; --link: #a0b4ff; }
+.showcase[data-module="repos"] { --orbit-1: #c3d0ff; --orbit-2: #e2b8ff; --link: #cbd5ff; }
+[data-theme="light"] .showcase[data-module="posts"] { --orbit-1: #d98a0b; --orbit-2: #e0557a; --link: #b45309; }
+[data-theme="light"] .showcase[data-module="scripts"] { --orbit-1: #0f9f6e; --orbit-2: #0891b2; --link: #047857; }
+[data-theme="light"] .showcase[data-module="cicd"] { --orbit-1: #4f6df0; --orbit-2: #9353e8; --link: #3b55d9; --orbit-ink: #ffffff; }
+[data-theme="light"] .showcase[data-module="repos"] { --orbit-1: #6f7fc8; --orbit-2: #a066e0; --link: #5a4bc4; --orbit-ink: #ffffff; }
+
+/* 每颗卫星始终保留自己的颜色：o1/o2 用于点亮后的星体，oi 用于描边与图标 */
+.showcase .sat-posts { --o1: #ffd27a; --o2: #ff7a9a; --oi: #ffc35c; }
+.showcase .sat-scripts { --o1: #7ef0c0; --o2: #38bdf8; --oi: #3ddc97; }
+.showcase .sat-cicd { --o1: #b6c4ff; --o2: #a77bff; --oi: #8aa2ff; }
+.showcase .sat-repos { --o1: #f1f4ff; --o2: #cdb8ff; --oi: #c3d0ff; }
+[data-theme="light"] .showcase .sat-posts { --oi: #c47406; }
+[data-theme="light"] .showcase .sat-scripts { --oi: #0b8a5f; }
+[data-theme="light"] .showcase .sat-cicd { --oi: #4562e2; }
+[data-theme="light"] .showcase .sat-repos { --oi: #5b63a8; --o2: #b39ae8; }
+
+@layer components {
+  /* 星云：跟随当前模块变色；星点静止不闪烁 */
+  .showcase::before, .showcase::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+  }
+  .showcase::before {
+    background:
+      radial-gradient(ellipse 120% 95% at 50% 38%, transparent 58%, rgb(1 2 10 / 0.42) 100%),
+      radial-gradient(46rem 36rem at 10% 18%, color-mix(in srgb, var(--orbit-1) 21%, transparent), transparent 70%),
+      radial-gradient(42rem 28rem at 92% 0%, color-mix(in srgb, var(--orbit-2) 19%, transparent), transparent 70%),
+      radial-gradient(34rem 26rem at 30% 78%, color-mix(in srgb, #1fb5c9 6%, transparent), transparent 70%),
+      radial-gradient(36rem 24rem at 58% 52%, color-mix(in srgb, var(--orbit-2) 6%, transparent), transparent 70%),
+      radial-gradient(52rem 32rem at 72% 112%, color-mix(in srgb, #6d4be0 22%, transparent), transparent 70%),
+      linear-gradient(118deg, transparent 26%, rgb(150 170 255 / 0.05) 40%, rgb(214 186 255 / 0.09) 49%, rgb(255 214 190 / 0.05) 55%, rgb(150 170 255 / 0.04) 61%, transparent 74%);
+  }
+  .showcase::after {
+    background-image:
+      radial-gradient(1.2px 1.2px at 23px 41px, rgb(255 255 255 / 0.8), transparent 70%),
+      radial-gradient(1px 1px at 131px 87px, rgb(255 255 255 / 0.5), transparent 70%),
+      radial-gradient(2px 2px at 77px 163px, rgb(214 205 255 / 0.7), transparent 70%),
+      radial-gradient(1px 1px at 189px 19px, rgb(255 255 255 / 0.45), transparent 70%),
+      radial-gradient(1.6px 1.6px at 161px 141px, rgb(255 226 180 / 0.55), transparent 70%),
+      radial-gradient(1px 1px at 52px 118px, rgb(170 230 255 / 0.5), transparent 70%),
+      radial-gradient(0.8px 0.8px at 11px 13px, rgb(255 255 255 / 0.4), transparent 70%),
+      radial-gradient(0.8px 0.8px at 61px 77px, rgb(255 255 255 / 0.35), transparent 70%),
+      radial-gradient(0.7px 0.7px at 89px 33px, rgb(220 225 255 / 0.4), transparent 70%);
+    background-size: 211px 197px, 211px 197px, 211px 197px, 211px 197px, 211px 197px, 211px 197px, 97px 89px, 97px 89px, 97px 89px;
+    mask-image: linear-gradient(to bottom, #000 0%, rgb(0 0 0 / 0.35) 90%);
+  }
+  [data-theme="light"] .showcase::before {
+    background:
+      radial-gradient(46rem 36rem at 12% 26%, color-mix(in srgb, var(--orbit-1) 16%, transparent), transparent 70%),
+      radial-gradient(42rem 28rem at 92% 0%, color-mix(in srgb, var(--orbit-2) 13%, transparent), transparent 70%),
+      radial-gradient(52rem 32rem at 72% 112%, color-mix(in srgb, #7c6cf0 11%, transparent), transparent 70%);
+  }
+  [data-theme="light"] .showcase::after { display: none; }
+
+  .showcase .topbar {
+    background: color-mix(in srgb, var(--background) 72%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  }
+  @media (width >= 80rem) {
+    .showcase .showcase-bar {
+      background: transparent;
+      border-bottom: 0;
+      backdrop-filter: none;
+    }
+  }
+  .showcase .text-orbit {
+    background: linear-gradient(100deg, var(--orbit-1), var(--orbit-2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .showcase .tone-0 { --tone: #ffc35c; }
+  .showcase .tone-1 { --tone: #3ddc97; }
+  .showcase .tone-2 { --tone: #8aa2ff; }
+  .showcase .tone-3 { --tone: #d6b8ff; }
+  [data-theme="light"] .showcase .tone-0 { --tone: #b45309; }
+  [data-theme="light"] .showcase .tone-1 { --tone: #047857; }
+  [data-theme="light"] .showcase .tone-2 { --tone: #3b55d9; }
+  [data-theme="light"] .showcase .tone-3 { --tone: #7c3aed; }
+  .showcase .monogram {
+    background: linear-gradient(135deg, var(--orbit-1), var(--orbit-2));
+    color: var(--orbit-ink);
+    box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.35);
+  }
+  .showcase .module-tabs { background: none; border: 0; }
+  .showcase .card {
+    border: 1px solid color-mix(in srgb, var(--orbit-1) 14%, var(--border));
+    background: color-mix(in srgb, var(--card) 74%, transparent);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 16px 40px rgb(2 4 12 / 0.34);
+    backdrop-filter: blur(16px);
+  }
+  [data-theme="light"] .showcase .card {
+    border-color: var(--card-border);
+    background: color-mix(in srgb, var(--card) 88%, transparent);
+    box-shadow: inset 0 1px 0 #fff, 0 10px 30px rgb(70 56 24 / 0.07);
+  }
+  .showcase .primary-button, .showcase .tab-link[aria-pressed="true"] {
+    color: var(--orbit-ink);
+    background: linear-gradient(135deg, var(--orbit-1), var(--orbit-2));
+    border-color: transparent;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 4px 14px color-mix(in srgb, var(--orbit-1) 24%, transparent);
+  }
+  .showcase .pill-orbit { --tone: var(--link); }
+  .showcase .heat-0 { background: color-mix(in srgb, var(--foreground) 11%, transparent); }
+  .showcase .heat-1 { background: color-mix(in srgb, var(--orbit-1) 34%, var(--content)); }
+  .showcase .heat-2 { background: color-mix(in srgb, var(--orbit-1) 56%, var(--content)); }
+  .showcase .heat-3 { background: color-mix(in srgb, var(--orbit-1) 78%, var(--content)); }
+  .showcase .heat-4 { background: var(--orbit-1); }
+
+  /* 无边框星图列表（文章 / 仓库与发布记录共用） */
+  .showcase .meridian-line {
+    position: absolute;
+    left: 10px;
+    top: 2.3rem;
+    bottom: -1.5rem;
+    width: 1px;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--orbit-1) 35%, var(--border)), color-mix(in srgb, var(--border) 65%, transparent));
+  }
+  .showcase .star-node {
+    --tone: color-mix(in srgb, var(--orbit-1) 60%, var(--muted-foreground));
+    position: relative;
+    z-index: 1;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 2px solid var(--tone);
+    background: var(--background);
+    transition: border-color 220ms, background-color 220ms, box-shadow 220ms, transform 220ms;
+  }
+  .showcase .star-node.is-hero {
+    --tone: var(--orbit-1);
+    width: 13px;
+    height: 13px;
+    background: var(--tone);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--tone) 22%, transparent), 0 0 16px color-mix(in srgb, var(--tone) 60%, transparent);
+  }
+  .showcase li:has(.cosmic-row:hover) > .star-node {
+    border-color: var(--orbit-1);
+    background: var(--orbit-1);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--orbit-1) 20%, transparent), 0 0 14px color-mix(in srgb, var(--orbit-1) 55%, transparent);
+  }
+  .showcase .cosmic-row {
+    position: relative;
+    border-radius: 0.75rem;
+    transition: background-color 220ms;
+  }
+  .showcase .cosmic-row:not(.is-last)::after {
+    content: "";
+    position: absolute;
+    left: 0.5rem;
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--border) 85%, transparent), color-mix(in srgb, var(--border) 35%, transparent) 65%, transparent);
+  }
+  @media (hover: hover) {
+    .showcase .cosmic-row:hover {
+      background: linear-gradient(90deg, color-mix(in srgb, var(--orbit-1) 9%, transparent), color-mix(in srgb, var(--orbit-2) 4%, transparent) 45%, transparent 82%);
+    }
+  }
+
+  /* 脚本库：无边框轨道切换条与深空代码槽 */
+  .showcase .orbit-tab::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: linear-gradient(90deg, var(--orbit-1), var(--orbit-2));
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 220ms ease;
+  }
+  .showcase .orbit-tab.is-active::after { transform: scaleX(1); }
+  .showcase .orbit-tab-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    border: 1.5px solid color-mix(in srgb, var(--orbit-1) 50%, var(--muted-foreground));
+    transition: background-color 200ms, border-color 200ms, box-shadow 200ms;
+  }
+  .showcase .orbit-tab.is-active .orbit-tab-dot {
+    border-color: var(--orbit-1);
+    background: var(--orbit-1);
+    box-shadow: 0 0 10px var(--orbit-1);
+  }
+  .showcase .code-well {
+    border: 0;
+    background: transparent;
+    scrollbar-color: color-mix(in srgb, var(--orbit-1) 35%, transparent) transparent;
+  }
+
+  /* 星系图可点击行星 */
+  .showcase .galaxy-node { cursor: pointer; outline: none; }
+  .showcase .galaxy-node .galaxy-halo { stroke-opacity: 0.22; transition: stroke-opacity 200ms; }
+  .showcase .galaxy-node:hover .galaxy-halo,
+  .showcase .galaxy-node:focus-visible .galaxy-halo,
+  .showcase .galaxy-node.is-active .galaxy-halo { stroke-opacity: 0.65; }
+  .showcase .galaxy-ring-active {
+    stroke: var(--orbit-1);
+    stroke-width: 1.8;
+    stroke-dasharray: 4 5;
+    stroke-opacity: 0.9;
+  }
+
+  /* 发布时间线 */
+  .showcase .rel-dot {
+    --tone: color-mix(in srgb, var(--orbit-1) 55%, var(--muted-foreground));
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 2px solid var(--tone);
+    background: var(--card);
+  }
+  .showcase .rel-dot.live {
+    --tone: var(--orbit-1);
+    background: var(--tone);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--tone) 20%, transparent), 0 0 14px color-mix(in srgb, var(--tone) 55%, transparent);
+  }
+  .showcase .rel-dot.rolled_back { --tone: var(--warning); }
+  .showcase .rel-dot.failed { --tone: var(--error); }
+
+  /* 左上角 1/4 圆星盘：贴合视口左上角 (0, 0)，半径 256，与 OrbitalHub.vue 中常量一致 */
+  .showcase .hub-quad {
+    background:
+      radial-gradient(circle at 18% 14%, color-mix(in srgb, var(--orbit-1) 28%, transparent), transparent 62%),
+      radial-gradient(circle at 86% 86%, color-mix(in srgb, var(--orbit-2) 24%, transparent), transparent 60%),
+      color-mix(in srgb, var(--card) 84%, transparent);
+    border-right: 1px solid color-mix(in srgb, var(--orbit-1) 48%, var(--border));
+    border-bottom: 1px solid color-mix(in srgb, var(--orbit-2) 48%, var(--border));
+    box-shadow:
+      inset 0 0 56px color-mix(in srgb, var(--orbit-1) 14%, transparent),
+      0 0 0 10px color-mix(in srgb, var(--orbit-1) 6%, transparent),
+      18px 22px 64px color-mix(in srgb, var(--orbit-1) 16%, rgb(2 4 12 / 0.45));
+    backdrop-filter: blur(18px);
+  }
+  .showcase .hub-comet {
+    stroke-dasharray: 9 100;
+    animation: comet 7s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+  [data-theme="light"] .showcase .hub-quad {
+    box-shadow:
+      inset 0 -1px 0 #fff,
+      0 0 0 9px color-mix(in srgb, var(--orbit-1) 6%, transparent),
+      14px 18px 44px rgb(70 56 24 / 0.09);
+  }
+  .showcase .hub-bio { color: color-mix(in srgb, var(--foreground) 72%, var(--muted-foreground)); }
+  .showcase .hub-stat + .hub-stat::before {
+    content: "";
+    width: 3px;
+    height: 3px;
+    margin: 0 0.45rem;
+    border-radius: 50%;
+    align-self: center;
+    background: color-mix(in srgb, var(--muted-foreground) 60%, transparent);
+  }
+  .showcase .hub-github {
+    color: var(--link);
+    border: 1px solid color-mix(in srgb, var(--orbit-1) 35%, transparent);
+    background: color-mix(in srgb, var(--orbit-1) 8%, transparent);
+    transition: background-color 200ms, border-color 200ms;
+  }
+  .showcase .hub-github:hover {
+    border-color: color-mix(in srgb, var(--orbit-1) 70%, transparent);
+    background: color-mix(in srgb, var(--orbit-1) 16%, transparent);
+  }
+  .showcase .sat {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 84px;
+    height: 84px;
+    margin: -42px 0 0 -42px;
+    border-radius: 50%;
+    will-change: transform, opacity;
+  }
+  .showcase .sat-body {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    will-change: transform;
+    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--oi) 40%, transparent)) saturate(0.86);
+    transition: filter 260ms ease;
+  }
+  .showcase .sat-body > .celestial { display: block; width: 100%; height: 100%; }
+  .showcase .sat:not(.is-primary):hover .sat-body {
+    filter: drop-shadow(0 0 20px color-mix(in srgb, var(--oi) 75%, transparent)) saturate(1.12);
+  }
+  .showcase .sat.is-primary .sat-body {
+    filter: drop-shadow(0 0 26px color-mix(in srgb, var(--o1) 78%, transparent));
+  }
+  /* 主位天体外扩的脉冲环 */
+  .showcase .sat.is-primary .sat-body::after {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    border: 1.5px solid var(--o1);
+    animation: halo 2.6s ease-out infinite;
+    pointer-events: none;
+  }
+  .showcase .sat-tag {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    white-space: nowrap;
+    padding: 0.14rem 0.48rem;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--foreground);
+    background: color-mix(in srgb, var(--card) 82%, transparent);
+    border: 1px solid color-mix(in srgb, var(--oi) 40%, transparent);
+    backdrop-filter: blur(8px);
+    transition: font-size 220ms ease, padding 220ms ease, border-color 220ms ease;
+  }
+  .showcase .sat.is-primary .sat-tag { font-size: 13px; padding: 0.18rem 0.68rem; border-color: var(--o1); }
+
+  /* 天体插画自带的缓慢动效 */
+  .showcase .astra-twinkle { transform-box: fill-box; transform-origin: center; animation: twinkle 4.5s ease-in-out infinite; }
+  .showcase .banner-body { filter: drop-shadow(0 0 16px color-mix(in srgb, var(--orbit-1) 55%, transparent)); }
+  .showcase .banner-ghost { opacity: 0.14; }
+  [data-theme="light"] .showcase .banner-ghost { opacity: 0.1; }
+  .showcase .section-divider {
+    height: 1px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--orbit-1) 42%, transparent), color-mix(in srgb, var(--border) 55%, transparent) 55%, transparent);
+  }
+  .showcase .aside-divider {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--orbit-1) 30%, var(--border)) 20%, color-mix(in srgb, var(--border) 60%, transparent) 80%, transparent);
+  }
+  /* 宽屏顶部三栏（左上 1/4 圆星盘 / 中间星图 / 右上活跃度与空间站）+ 下方通栏正文；阅读单篇时切为左星盘 + 右正文 */
+  .showcase .hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+  @media (width >= 80rem) {
+    .showcase .hero-grid {
+      grid-template-columns: 384px minmax(0, 1fr) 304px;
+      grid-template-areas:
+        "hub banner side"
+        "rule rule rule"
+        "main main main";
+      column-gap: 1.25rem;
+      row-gap: 1.25rem;
+      align-items: start;
+    }
+    .showcase .hero-grid.is-reading {
+      grid-template-columns: 384px minmax(0, 1fr);
+      grid-template-areas: "hub main";
+      column-gap: 2.5rem;
+    }
+    .showcase .hero-hub { grid-area: hub; }
+    .showcase .hero-banner { grid-area: banner; align-self: center; }
+    .showcase .hero-side { grid-area: side; padding-right: 1.75rem; }
+    .showcase .hero-rule { grid-area: rule; }
+    .showcase .hero-main { grid-area: main; }
+    .showcase .hero-grid.is-reading .hero-hub { position: sticky; top: 0; }
+  }
+  @media (width >= 96rem) {
+    .showcase .hero-grid:not(.is-reading) {
+      grid-template-columns: 384px minmax(0, 1fr) 340px;
+      column-gap: 1.75rem;
+    }
+    .showcase .hero-side { padding-right: 2.25rem; }
+  }
+  .showcase .activity-bare {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    padding: 0;
+  }
+  .showcase .hero-side .activity-bare h2 {
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    color: var(--muted-foreground);
+  }
+  .showcase .topo-spin { animation: spin 18s linear infinite; }
+  /* 星流航线 */
+  .showcase .star-dust-a { animation: dust-a 1.15s linear infinite; }
+  .showcase .star-dust-b {
+    stroke: color-mix(in srgb, #fff 68%, currentColor);
+    animation: dust-b 2.05s linear infinite;
+  }
+  .showcase .star-streak {
+    stroke-dasharray: 16 116;
+    animation: streak 3.1s cubic-bezier(0.42, 0.08, 0.58, 0.92) infinite;
+  }
+  .showcase .star-mote {
+    offset-distance: 52%;
+    offset-rotate: 0deg;
+    animation: star-glide 3.1s cubic-bezier(0.42, 0.08, 0.58, 0.92) infinite;
+  }
+  .showcase .star-mote-core { fill: color-mix(in srgb, #fff 86%, currentColor); }
+  .showcase .star-route.is-slow .star-dust-a { animation-duration: 1.95s; }
+  .showcase .star-route.is-slow .star-dust-b { animation-duration: 3.3s; }
+  .showcase .star-route.is-slow .star-streak,
+  .showcase .star-route.is-slow .star-mote { animation-duration: 5.2s; }
+  [data-theme="light"] .showcase .star-dust-b { stroke: color-mix(in srgb, #fff 30%, currentColor); }
+  [data-theme="light"] .showcase .star-mote-core { fill: color-mix(in srgb, #fff 65%, currentColor); }
+  /* 轨道盘下方并排的两座独立空间站（北京 / 西雅图节点） */
+  .showcase .station-item { color: var(--tone); }
+  .showcase .station-icon {
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--tone) 42%, transparent));
+    animation: station-float 5.2s ease-in-out infinite;
+    transition: filter 220ms ease;
+  }
+  .showcase .station-item:hover .station-icon {
+    filter: drop-shadow(0 0 14px color-mix(in srgb, var(--tone) 78%, transparent));
+  }
+  .showcase .station-beacon-halo {
+    animation: beacon 3.2s ease-in-out infinite;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  /* 静止技术栈星点：固定在四颗行星外侧空档，仅悬停微亮 */
+  .showcase .tech-star {
+    position: absolute;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    white-space: nowrap;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--tone);
+    opacity: 0.84;
+    text-shadow: 0 1px 6px var(--background);
+    cursor: default;
+    transition: opacity 200ms ease;
+  }
+  .showcase .tech-star-dot {
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: radial-gradient(circle at 34% 28%, color-mix(in srgb, #fff 62%, var(--tone)), var(--tone) 56%, color-mix(in srgb, #000 42%, var(--tone)));
+    box-shadow: 0 0 9px color-mix(in srgb, var(--tone) 58%, transparent);
+    transition: box-shadow 200ms ease;
+  }
+  .showcase .tech-star:hover { opacity: 1; }
+  .showcase .tech-star:hover .tech-star-dot {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 18%, transparent), 0 0 16px color-mix(in srgb, var(--tone) 82%, transparent);
+  }
+  .showcase .compact-glow {
+    background-image:
+      radial-gradient(22rem 12rem at 0% 0%, color-mix(in srgb, var(--orbit-1) 13%, transparent), transparent 70%),
+      radial-gradient(18rem 10rem at 100% 100%, color-mix(in srgb, var(--orbit-2) 9%, transparent), transparent 70%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  .post-card:hover { transform: none; }
 }

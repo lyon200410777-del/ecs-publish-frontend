@@ -1,34 +1,18 @@
 [
   {
-    "slug": "ops-ecs-check",
+    "slug": "01_host_resource",
     "display_weight": 95,
-    "tagline": "CPU / RAM / 磁盘 / Nginx / TLS 证书 / Certbot 巡检",
-    "flow": "cron → ops-ecs-check → ops-send-mail → msmtp",
-    "source_path": "ops-scripts/bin/ops-ecs-check",
-    "file": "ops-ecs-check"
+    "tagline": "5 分钟负载 / 内存 Swap / 根磁盘 / IO 等待 / 网络连通性与 TIME_WAIT 巡检",
+    "flow": "定时触发 → 01_host_resource → common（迟滞阈值 + 冷却锁）→ 飞书机器人 / 本地日志",
+    "source_path": "/opt/ecs-monitor/checks/01_host_resource.sh",
+    "file": "01_host_resource"
   },
   {
-    "slug": "ops-ssh-session-hook",
-    "display_weight": 85,
-    "tagline": "PAM open_session 异步钩子 · env -i 隔离 · systemd-run",
-    "flow": "sshd → PAM → ops-ssh-session-hook → systemd-run → ops-ssh-notify",
-    "source_path": "ops-scripts/bin/ops-ssh-session-hook",
-    "file": "ops-ssh-session-hook"
-  },
-  {
-    "slug": "ops-send-mail",
-    "display_weight": 75,
-    "tagline": "msmtp 公共发信 · RFC2047 UTF-8 分段编码 · 30s 超时隔离",
-    "flow": "stdin 正文 → Base64 缓冲 + UTF-8 主题编码 → timeout 30s msmtp",
-    "source_path": "ops-scripts/bin/ops-send-mail",
-    "file": "ops-send-mail"
-  },
-  {
-    "slug": "ops-ssh-notify",
-    "display_weight": 65,
-    "tagline": "SSH 登录通知正文生成 · ASCII 控制字符清洗",
-    "flow": "systemd-run → ops-ssh-notify → ops-send-mail → msmtp",
-    "source_path": "ops-scripts/bin/ops-ssh-notify",
-    "file": "ops-ssh-notify"
+    "slug": "common",
+    "display_weight": 80,
+    "tagline": "飞书 IPv4 推送（校验 code == 0）、确认后写/删冷却锁与双写结构化日志",
+    "flow": "env.conf → common（write_log / send_feishu / trigger_alert / clear_alert）→ 飞书 & alert.log",
+    "source_path": "/opt/ecs-monitor/lib/common.sh",
+    "file": "common"
   }
 ]

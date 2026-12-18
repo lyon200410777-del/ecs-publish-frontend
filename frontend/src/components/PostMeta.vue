@@ -7,7 +7,7 @@ defineProps<{ post: PostCard; pinned?: boolean }>()
 
 <template>
   <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
-    <span v-if="pinned" class="pill" :class="post.pillClass || 'pill-c1'">
+    <span v-if="pinned" class="pill pill-orbit">
       <UiIcon name="pin" class="size-3.5 rotate-45" />置顶
     </span>
     <time class="flex items-center gap-1.5" :datetime="post.publishedAt ?? post.createdAt">
