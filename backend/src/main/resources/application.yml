@@ -42,3 +42,8 @@ app:
   commit: ${APP_COMMIT:unknown}
   build-time: ${APP_BUILD_TIME:}
   version: ${APP_VERSION:}
+  tls-probe:
+    enabled: ${APP_TLS_PROBE_ENABLED:true}
+    connect-host: ${APP_TLS_PROBE_CONNECT_HOST:host.docker.internal}
+    port: ${APP_TLS_PROBE_PORT:443}
+    sni-host: ${APP_TLS_PROBE_SNI_HOST:}

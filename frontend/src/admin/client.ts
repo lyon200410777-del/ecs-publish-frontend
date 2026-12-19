@@ -1,5 +1,5 @@
 import { shallowRef } from 'vue'
-import { api, ApiError, type Post, type Repo, type Runtime, type Script } from '../api'
+import { api, ApiError, type Build, type Post, type Repo, type Runtime, type Script } from '../api'
 import { navigate, pathname } from '../navigation'
 
 export interface User { id: number; username: string }
@@ -28,6 +28,15 @@ export interface Dashboard {
   runtime: Runtime
   auditLogs: AuditLog[]
 }
+
+export interface TlsInfo { status: 'ok' | 'expiring' | 'expired' | 'error' | 'disabled'; errorCode: string | null; stale: boolean; subject: string | null; issuer: string | null; dnsNames: string[]; notBefore: string | null; notAfter: string | null; daysRemaining: number | null; handshakeMs: number | null; checkedAt: string | null }
+export interface DatabaseInfo { ok: boolean; latencyMs: number; product: string | null; version: string | null; activeConnections: number | null; idleConnections: number | null; totalConnections: number | null; maxConnections: number | null; waitingThreads: number | null }
+export interface JvmInfo { heapUsedMb: number; heapMaxMb: number; nonHeapUsedMb: number; liveThreads: number; gcCount: number; gcTimeMs: number; uptimeSec: number; processors: number }
+export interface StorageInfo { status: 'ok' | 'missing' | 'unreadable'; files: number; uploadBytes: number; filesystemTotalBytes: number | null; filesystemUsableBytes: number | null; scannedAt: string }
+export interface TrafficCount { value: string; count: number }
+export interface TrafficSummary { startedAt: string; total: number; s2xx: number; s3xx: number; s4xx: number; s5xx: number; topPaths: TrafficCount[]; topIps: TrafficCount[]; approximate: boolean }
+export interface MonitorSnapshot { tls: TlsInfo; database: DatabaseInfo; jvm: JvmInfo; storage: StorageInfo; traffic: TrafficSummary; build: Build }
+export interface AccessEntry { at: string; method: string; path: string; status: number; durationMs: number; ip: string; userAgent: string }
 
 type ReadonlyFields = 'id' | 'createdAt' | 'updatedAt'
 export type PostInput = Omit<Post, ReadonlyFields | 'viewCount'>
@@ -81,4 +90,16 @@ export async function admin<T>(path: string, method = 'GET', data?: unknown) {
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
 export function formatTime(value: string) {
   return dateFormat.format(new Date(value))
+}
+
+export function formatUptime(seconds: number): string {
+  const total = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0
+  const days = Math.floor(total / 86400)
+  const hours = Math.floor((total % 86400) / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const secs = total % 60
+  if (days > 0) return `${days} 天 ${hours} 小时`
+  if (hours > 0) return `${hours} 小时 ${minutes} 分钟`
+  if (minutes > 0) return `${minutes} 分钟`
+  return `${secs} 秒`
 }

@@ -13,6 +13,12 @@ const newPassword = ref('')
 const { busy: revoking, error: sessionError, run: revokeAction } = useAction()
 const { busy: changing, error: passwordError, run: passwordAction } = useAction()
 const releaseTone = { live: 'pill-ok', ok: 'pill-c1', rolled_back: 'pill-warn', failed: 'pill-error' }
+const releaseLabel: Record<Release['status'], string> = {
+  live: '当前线上',
+  ok: '已发布',
+  rolled_back: '已回滚',
+  failed: '失败',
+}
 
 function revoke(session: Session) {
   if (revoking.value || !window.confirm('注销这个会话？')) return
@@ -47,7 +53,7 @@ function changePassword() {
         <li v-for="item in releases.data.value" :key="item.id" class="space-y-1 py-3 first:pt-0 last:pb-0">
           <div class="flex flex-wrap items-center gap-2">
             <strong class="font-mono text-sm">{{ item.version }}</strong>
-            <span class="pill" :class="releaseTone[item.status]">{{ item.status }}</span>
+            <span class="pill" :class="releaseTone[item.status]">{{ releaseLabel[item.status] ?? item.status }}</span>
           </div>
           <p class="text-sm text-code">{{ item.note }}</p>
           <div class="flex flex-wrap gap-x-3 text-xs text-muted">

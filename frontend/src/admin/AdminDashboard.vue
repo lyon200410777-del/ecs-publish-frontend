@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useResource } from '../useResource'
 import { follow } from '../navigation'
-import { admin, formatTime, type Dashboard } from './client'
+import { admin, formatTime, formatUptime, type Dashboard } from './client'
 
 const captions = {
   posts: '文章总数', publishedPosts: '已发布', views: '总浏览量',
@@ -10,14 +10,6 @@ const captions = {
 
 const { data, loading, error, load } = useResource(() => admin<Dashboard>('/dashboard'))
 const counts = new Intl.NumberFormat('zh-CN')
-
-function uptime(seconds: number) {
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.floor(seconds % 3600 / 60)
-  if (hours) return hours + ' 小时 ' + minutes + ' 分钟'
-  if (minutes) return minutes + ' 分钟'
-  return seconds + ' 秒'
-}
 </script>
 
 <template>
@@ -40,12 +32,15 @@ function uptime(seconds: number) {
       <section class="card p-5">
         <div class="mb-4 flex items-center justify-between gap-2">
           <h2 class="font-semibold">运行状态</h2>
-          <span class="pill" :class="data.runtime.ok ? 'pill-ok' : 'pill-error'">{{ data.runtime.ok ? '正常' : '异常' }}</span>
+          <div class="flex items-center gap-2">
+            <a href="/admin/monitor" class="text-xs text-link" @click="follow">监控与日志 →</a>
+            <span class="pill" :class="data.runtime.ok ? 'pill-ok' : 'pill-error'">{{ data.runtime.ok ? '正常' : '异常' }}</span>
+          </div>
         </div>
         <dl class="space-y-2 text-sm">
           <div class="sub-card flex justify-between gap-2 p-3"><dt class="text-muted">JVM 堆</dt><dd>{{ data.runtime.memUsedMb.toFixed(1) }} / {{ data.runtime.memLimitMb }} MB</dd></div>
           <div class="sub-card flex justify-between gap-2 p-3"><dt class="text-muted">MySQL 探测</dt><dd>{{ data.runtime.latencyMs.toFixed(2) }} ms</dd></div>
-          <div class="sub-card flex justify-between gap-2 p-3"><dt class="text-muted">运行时长</dt><dd>{{ uptime(data.runtime.uptimeSec) }}</dd></div>
+          <div class="sub-card flex justify-between gap-2 p-3"><dt class="text-muted">运行时长</dt><dd>{{ formatUptime(data.runtime.uptimeSec) }}</dd></div>
         </dl>
       </section>
       <section class="card p-5">

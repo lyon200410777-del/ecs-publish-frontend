@@ -70,7 +70,7 @@ watch(() => draft.value?.visibility, visibility => {
         <div class="min-w-0 flex-[1_1_20rem]">
           <div class="tools">
             <h2 class="row-title font-mono">{{ item.name }}</h2>
-            <span class="pill" :class="item.visibility === 'private' ? 'pill-muted' : 'pill-ok'">{{ item.visibility }}</span>
+            <span class="pill" :class="item.visibility === 'private' ? 'pill-muted' : 'pill-ok'">{{ item.visibility === 'private' ? '私有' : '公开' }}</span>
             <span v-if="!item.enabled" class="pill pill-warn">已停用</span>
           </div>
           <div class="row-meta items-center">

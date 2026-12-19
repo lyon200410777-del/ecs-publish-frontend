@@ -7,3 +7,5 @@ app:
   upload-dir: target/test-uploads
   deploy-token: test-deploy
   admin-username: admin
+  tls-probe:
+    enabled: false

@@ -77,3 +77,28 @@ location / {
     client_max_body_size 1m;
     proxy_pass http://127.0.0.1:8080;
 }
+
+# ── 第四段（可选参考）：零公网后台端口方案，仅监听回环 127.0.0.1:8443 + SSH 本地转发。
+# 安全组与 UFW 均不放行 8443；本机执行 ssh -N -L 8443:127.0.0.1:8443 <ecs> 后访问 https://127.0.0.1:8443/admin。
+# 该独立 server 不下发 HSTS，不加第二段 /admin 拦截，且在 .env 中设置 APP_ORIGIN=https://127.0.0.1:8443 与 APP_TLS_PROBE_SNI_HOST=<公网域名>。
+# server {
+#     listen 127.0.0.1:8443 ssl http2;
+#     server_name 127.0.0.1;
+#     ssl_certificate     /etc/letsencrypt/live/example.org/fullchain.pem;
+#     ssl_certificate_key /etc/letsencrypt/live/example.org/privkey.pem;
+#     client_body_timeout 15s;
+#     limit_req_status 429;
+#     limit_conn_status 429;
+#     limit_conn showcase_conn 20;
+#     proxy_http_version 1.1;
+#     proxy_set_header Host $http_host;
+#     proxy_set_header X-Real-IP $remote_addr;
+#     proxy_set_header X-Forwarded-For $remote_addr;
+#     proxy_set_header X-Forwarded-Proto https;
+#     proxy_set_header X-Deploy-Token "";
+#     location ^~ /api/v1/internal/ { return 404; }
+#     location = /api/v1/admin/login { client_max_body_size 64k; limit_req zone=showcase_login burst=4 nodelay; proxy_pass http://127.0.0.1:8080; }
+#     location = /api/v1/admin/uploads { client_max_body_size 6m; limit_req zone=showcase_upload burst=3 nodelay; limit_conn showcase_conn 2; proxy_pass http://127.0.0.1:8080; }
+#     location ^~ /api/v1/admin/ { client_max_body_size 5m; proxy_pass http://127.0.0.1:8080; }
+#     location / { client_max_body_size 1m; proxy_pass http://127.0.0.1:8080; }
+# }

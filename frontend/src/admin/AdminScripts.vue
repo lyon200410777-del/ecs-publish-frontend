@@ -21,7 +21,7 @@ const { draft, editingId, busy, error, notice, edit, cancel, save, remove } = us
     <div class="grid gap-4 sm:grid-cols-[1fr_9rem]">
       <label class="field">脚本标识
         <input v-model.trim="draft.slug" required maxlength="160" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*"
-          placeholder="ops-ecs-check" title="以字母或数字开头，仅限字母、数字、下划线和短横线" />
+          placeholder="01_host_resource" title="以字母或数字开头，仅限字母、数字、下划线和短横线" />
       </label>
       <label class="field">权重
         <input v-model.number="draft.displayWeight" type="number" min="1" max="100" required />
@@ -29,7 +29,7 @@ const { draft, editingId, busy, error, notice, edit, cancel, save, remove } = us
     </div>
     <div class="grid gap-4 sm:grid-cols-2">
       <label class="field">简介<input v-model="draft.tagline" maxlength="255" /></label>
-      <label class="field">源码路径<input v-model.trim="draft.sourcePath" maxlength="512" placeholder="scripts/check.sh" /></label>
+      <label class="field">源码路径<input v-model.trim="draft.sourcePath" maxlength="512" placeholder="checks/01_host_resource.sh" /></label>
       <label class="field sm:col-span-2">执行流程<input v-model="draft.flow" maxlength="1000" /></label>
     </div>
     <label class="field">脚本源码

@@ -10,6 +10,7 @@ import AdminDashboard from './AdminDashboard.vue'
 import AdminPosts from './AdminPosts.vue'
 import AdminScripts from './AdminScripts.vue'
 import AdminRepos from './AdminRepos.vue'
+import AdminMonitor from './AdminMonitor.vue'
 import AdminOps from './AdminOps.vue'
 import './admin.css'
 
@@ -18,6 +19,7 @@ const pages = [
   { path: '/admin/posts', title: '文章', icon: 'article', view: AdminPosts },
   { path: '/admin/scripts', title: '脚本', icon: 'terminal', view: AdminScripts },
   { path: '/admin/repos', title: '仓库', icon: 'repo', view: AdminRepos },
+  { path: '/admin/monitor', title: '监控日志', icon: 'eye', view: AdminMonitor },
   { path: '/admin/ops', title: '运维与安全', icon: 'lock', view: AdminOps },
 ] as const
 const page = computed(() => pages.find(item => item.path === pathname.value))
@@ -56,7 +58,6 @@ onUnmounted(() => {
     <header class="topbar sticky top-0 z-20">
       <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-3 px-4 sm:px-6">
         <a class="flex h-14 items-center gap-2.5 text-[17px] font-bold tracking-tight" href="/" @click="follow" title="返回博客">
-          <span class="monogram grid size-8 place-items-center rounded-[10px] text-sm font-extrabold">LY</span>
           管理台
         </a>
         <nav v-if="page && user" aria-label="管理模块"

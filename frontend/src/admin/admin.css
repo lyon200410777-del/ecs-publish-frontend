@@ -82,3 +82,44 @@
 }
 .admin .code-input { font-family: var(--font-mono); tab-size: 2; }
 .admin .row-meta .pill { max-width: 100%; white-space: normal; }
+.admin .meter-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+.admin .meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+  transition: width 200ms ease;
+}
+.admin .meter-warn { background: var(--warning); }
+.admin .meter-error { background: var(--error); }
+.admin .inline-input,
+.admin input.inline-input {
+  width: min(100%, 16rem);
+  padding: 0.42rem 0.75rem;
+}
+.admin .inline-select,
+.admin select.inline-select {
+  width: auto;
+  padding: 0.42rem 0.7rem;
+}
+.admin .log-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+.admin .log-table th {
+  text-align: left;
+  color: var(--muted-foreground);
+  font-weight: 500;
+  padding: 0.5rem 0.75rem;
+  white-space: nowrap;
+}
+.admin .log-table td {
+  padding: 0.6rem 0.75rem;
+  vertical-align: middle;
+  border-top: 1px solid var(--border);
+}

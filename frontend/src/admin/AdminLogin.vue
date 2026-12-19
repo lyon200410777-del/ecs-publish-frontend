@@ -19,7 +19,7 @@ function submit() {
       <div class="profile-cover flex h-24 items-center gap-3 px-6">
         <span class="monogram grid size-10 place-items-center rounded-xl"><UiIcon name="lock" class="size-5" /></span>
         <div>
-          <p class="font-mono text-xs text-code">Lyon's Blog</p>
+          <p class="font-mono text-xs text-code">运维学习笔记</p>
           <h1 class="text-xl font-bold">管理员登录</h1>
         </div>
       </div>

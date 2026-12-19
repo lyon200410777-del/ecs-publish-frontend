@@ -1,6 +1,6 @@
 services:
   app:
-    image: ${ACR_IMAGE_REPO}:${IMAGE_TAG:-2.0.5}
+    image: ${ACR_IMAGE_REPO}:${IMAGE_TAG:-2.1.0}
     restart: unless-stopped
     network_mode: bridge
     extra_hosts: ["host.docker.internal:host-gateway"]
@@ -23,6 +23,10 @@ services:
       APP_DEPLOY_TOKEN: "${APP_DEPLOY_TOKEN:-}"
       APP_UPLOAD_DIR: /data/uploads
       ACR_REPOSITORY: "${ACR_REPOSITORY:-hejingyuecs/ecs0001}"
+      APP_TLS_PROBE_ENABLED: "${APP_TLS_PROBE_ENABLED:-true}"
+      APP_TLS_PROBE_CONNECT_HOST: "${APP_TLS_PROBE_CONNECT_HOST:-host.docker.internal}"
+      APP_TLS_PROBE_PORT: "${APP_TLS_PROBE_PORT:-443}"
+      APP_TLS_PROBE_SNI_HOST: "${APP_TLS_PROBE_SNI_HOST:-}"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 15s
